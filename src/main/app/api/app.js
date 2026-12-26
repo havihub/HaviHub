@@ -22,6 +22,7 @@ const { hideToTray, quitApp, closeAnswered, refreshTrayMenu } = require('../tray
 const { rezoom, minimizeWindow } = require('../window');
 const { gameSound } = require('../game-assets');
 const { syncLinuxMenu } = require('../linux-menu');
+const { restart } = require('../second-launch');
 const { takePendingLaunch } = require('../launch-args');
 const { themeColors } = require('../../../shared/themes');
 const { takePendingPack } = require('../open-pack');
@@ -60,6 +61,7 @@ const handlers = {
     cfBuiltin: Boolean(CF_BUILD_KEY),
     clockOffset: env.CLOCK_OFFSET,
     accountsProtection: require('../services').accountsProtection(),
+    update: state.updater ? state.updater.status() : null, // (last: nothing is waited for after it)
   }),
   // a sound of the game (fireworks, the scare), or null if it is not on this computer
   'season.sound': async (name) => {
@@ -181,6 +183,27 @@ const handlers = {
     if (!/^https:\/\//.test(url)) throw new UserError('URL inválida');
     const { data, ext } = readImage(await http.getBuffer(url, { max: http.MAX_PICTURE }));
     return `data:image/${ext === 'jpg' ? 'jpeg' : ext};base64,${data.toString('base64')}`;
+  },
+
+  // ---- Havi Hub's own updates (appupdate.js)
+  // looked for by hand; with automatic updates off, installing is asked for apart
+  'update.check': async () => (state.updater ? state.updater.check({ asked: true }) : null),
+  'update.install': async () => (state.updater ? state.updater.check({ asked: true, install: true }) : null),
+  'update.setAuto': async (on) => {
+    await state.config.update({ appAutoUpdate: on === true });
+    emit('config:changed');
+    if (!state.updater) return null;
+    if (on === true) state.updater.check();
+    else state.updater.stop();
+    return state.updater.status();
+  },
+  // close this copy and open the new one: never while a game is open
+  'update.restart': async () => {
+    if (!state.updater || !state.updater.ready) return false;
+    if (state.updater.gameOpen()) throw new UserError('Cierra el juego antes de reiniciar Havi Hub.');
+    await state.updater.sameFile(); // (or this copy would close and none open)
+    restart();
+    return true;
   },
 
   // ---- Linux: Havi Hub in the application menu

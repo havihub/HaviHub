@@ -7,6 +7,7 @@ module.exports = {
   ctx: null, // PrismContext for Havi Hub's own data folder
   services: null, // instances, content, platforms… (services.js)
   engine: null, // EngineManager: the private Prism Launcher build (engine.js)
+  updater: null, // AppUpdater: Havi Hub's own updates (appupdate.js)
   sharing: null, // profiles shared with Prism Launcher (sharing.js)
   login: null, // a Microsoft sign-in going on through the engine
   tray: null, // the icon next to the clock while hidden (tray.js)
