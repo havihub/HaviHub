@@ -1,6 +1,6 @@
 // Seasonal themes end to end: starts the app on Halloween, Christmas Eve and a
 // few seconds before New Year (HAVIHUB_FAKE_DATE) and saves screenshots.
-//   xvfb-run -s "-screen 0 1920x1080x24" node scripts/e2e-seasons.mjs [outDir]
+//   xvfb-run -s "-screen 0 1920x1080x24" node scripts/e2e-seasons.mjs [outDir] [seasons|themes]
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
@@ -22,7 +22,14 @@ const PREFIX = LAYOUT === 'modrinth' ? 'mr-' : '';
 const SETTINGS_BTN = LAYOUT === 'modrinth' ? '.mr-navbtn[aria-label="Ajustes"]' : '.side-btn[aria-label="Ajustes"]';
 const SETTINGS_CLOSE = LAYOUT === 'modrinth' ? '.mr-settings-close' : '.settings-close';
 
+// each season as it comes, and what the person chooses about their themes
+// (e2e-all.mjs runs one half beside the other)
+const HALF = process.argv[3] || '';
+const SEASONS = ['halloween', 'christmas', 'newyear'];
+const wanted = (name) => !HALF || (HALF === 'seasons') === SEASONS.includes(name);
+
 async function run(name, fakeDate, steps) {
+  if (!wanted(name)) return;
   const work = fs.mkdtempSync(path.join(os.tmpdir(), 'havihub-season-'));
   const data = path.join(work, 'PrismLauncher');
   execFileSync(process.execPath, [path.join(root, 'scripts/make-fixtures.mjs'), data]);
@@ -30,7 +37,7 @@ async function run(name, fakeDate, steps) {
   fs.writeFileSync(path.join(work, 'userdata', 'config.json'), JSON.stringify({ closeToTray: false, importPromptDone: true, layout: LAYOUT, themePreset: LAYOUT === 'modrinth' ? 'modrinth' : 'forge' }));
   const app = await electron.launch({
     executablePath: require('electron'),
-    args: [path.join(root, 'dist/main.js'), '--no-sandbox', '--lang=es-CL', '--force-device-scale-factor=1.25', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--autoplay-policy=no-user-gesture-required'],
+    args: [path.join(root, 'dist/main.js'), '--no-sandbox', '--lang=es-CL', '--force-device-scale-factor=1.25', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--disable-gpu-compositing', '--autoplay-policy=no-user-gesture-required'],
     env: { ...process.env, HAVIHUB_USER_DATA: path.join(work, 'userdata'), HAVIHUB_PRISM_DIR: data, HAVIHUB_PRISM_EXE: path.join(data, 'prismlauncher'), HAVIHUB_MOCK_NET: path.join(root, 'scripts/mock-net.cjs'), HAVIHUB_FAKE_DATE: fakeDate || '' },
   });
   const page = await app.firstWindow();

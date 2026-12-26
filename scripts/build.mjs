@@ -64,6 +64,17 @@ const builds = [
     define: { ...common.define, __CF_BUILD_KEY__: JSON.stringify(cfKey), __DISCORD_APP_ID__: JSON.stringify(discordId) },
   },
   {
+    // Havi Hub in the terminal: the same program in Node mode (src/main/app/light.js)
+    ...common,
+    entryPoints: [path.join(root, 'src/cli/main.js')],
+    alias: { electron: path.join(root, 'src/cli/electron.js') },
+    outfile: path.join(dist, 'cli.js'),
+    platform: 'node',
+    format: 'cjs',
+    target: 'node22',
+    define: { ...common.define, __CF_BUILD_KEY__: JSON.stringify(cfKey), __DISCORD_APP_ID__: JSON.stringify(discordId) },
+  },
+  {
     ...common,
     entryPoints: [path.join(root, 'src/main/preload.js')],
     outfile: path.join(dist, 'preload.js'),

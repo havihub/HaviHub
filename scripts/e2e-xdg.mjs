@@ -61,7 +61,7 @@ fs.writeFileSync(
 async function launch() {
   const app = await electron.launch({
     executablePath: require('electron'),
-    args: [path.join(root, 'dist/main.js'), '--no-sandbox', '--lang=es-CL', '--force-device-scale-factor=1', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'],
+    args: [path.join(root, 'dist/main.js'), '--no-sandbox', '--lang=es-CL', '--force-device-scale-factor=1', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--disable-gpu-compositing'],
     // no HAVIHUB_USER_DATA nor HAVIHUB_PRISM_DIR: the folders as in normal use, in this home
     env: {
       ...process.env,
@@ -118,6 +118,10 @@ for (const run of ['first', 'next']) {
   const log = fs.readFileSync(path.join(oldRoot, 'logs', 'havihub.log'), 'utf8');
   check("the move is in Havi Hub's log", log.includes(`[folders] ${oldLauncher} -> ${path.join(newRoot, 'launcher')}`));
 }
+
+// ("pulse" is the sound server's own folder: seasonal sounds open the audio)
+const made = fs.readdirSync(config).filter((n) => n !== 'pulse');
+check('two starts leave only "havihub" in ~/.config (an older name: tests/startfolders.test.js)', made.join(',') === 'havihub', made.join(', '));
 
 fs.rmSync(home, { recursive: true, force: true });
 console.log(failed ? `${failed} FAILED` : 'all ok');

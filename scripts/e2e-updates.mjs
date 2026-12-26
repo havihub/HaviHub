@@ -64,7 +64,7 @@ for (const layout of ['curseforge', 'modrinth']) {
     const configOf = () => JSON.parse(fs.readFileSync(cfgFile, 'utf8'));
     const app = await electron.launch({
       executablePath: require('electron'),
-      args: [path.join(root, 'dist/main.js'), '--no-sandbox', `--lang=${lang === 'en' ? 'en-US' : 'es-CL'}`, '--force-device-scale-factor=1', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'],
+      args: [path.join(root, 'dist/main.js'), '--no-sandbox', `--lang=${lang === 'en' ? 'en-US' : 'es-CL'}`, '--force-device-scale-factor=1', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--disable-gpu-compositing'],
       env: { ...process.env, HAVIHUB_USER_DATA: userData, HAVIHUB_PRISM_DIR: data, HAVIHUB_PRISM_EXE: path.join(data, 'prismlauncher'), HAVIHUB_MOCK_NET: path.join(root, 'scripts/mock-net.cjs'), HAVIHUB_TEST_CF_KEY: 'test-key', HAVIHUB_IMPORT_DIRS: '' },
     });
     const page = await app.firstWindow();
@@ -110,6 +110,36 @@ for (const layout of ['curseforge', 'modrinth']) {
         }
       };
       await openProfile();
+
+      // a locked one: its menu, no update for it, and unlocked it has it again
+      // (what is saved and what is checked: tests/platforms.test.js)
+      if (lang === 'es') {
+        const apple = page.locator(layout === 'modrinth' ? '.mr-tr' : '.ctable-row', { hasText: 'AppleSkin' });
+        const mark = page.locator(layout === 'modrinth' ? '.mr-pinned' : '.locked-pill');
+        const fromMenu = async (label) => {
+          await apple.click({ button: 'right', position: { x: 300, y: 20 } });
+          await page.locator('.menu-item', { hasText: label }).click();
+        };
+        const isSaved = async () => (await page.evaluate(() => window.havihub.call('content.list', '26.2 Vanilla', 'mods'))).value.items.find((i) => /appleskin/i.test(i.fileName)).locked;
+        // (the page shows it at once, and it is saved a moment later)
+        const saved = async (want) => {
+          for (let n = 0; n < 50 && (await isSaved()) !== want; n++) await page.waitForTimeout(100);
+          return (await isSaved()) === want;
+        };
+        check(`${tag} lock: AppleSkin has an update`, (await rowUpdate('AppleSkin').count()) === 1);
+        await fromMenu('Fijar versión (no actualizar)');
+        await mark.waitFor();
+        await page.waitForFunction((l) => [...document.querySelectorAll(l)].length === 1, layout === 'modrinth' ? '.mr-pinned' : '.locked-pill');
+        check(`${tag} lock: no update offered once locked`, (await saved(true)) && (await rowUpdate('AppleSkin').getByText('Actualizar').count()) === 0 && (layout !== 'modrinth' || (await rowUpdate('AppleSkin').count()) === 0));
+        await fromMenu('Dejar de fijar');
+        await mark.waitFor({ state: 'detached' });
+        check(`${tag} lock: unlocked`, await saved(false));
+        // (a click while it still turns from the last one does nothing)
+        const again = page.locator('.refresh-btn:not(.busy)').and(page.locator(layout === 'modrinth' ? '.mr-ct-bar [aria-label="Recargar"]' : '[aria-label="Buscar actualizaciones"]'));
+        await again.click();
+        await rowUpdate('AppleSkin').waitFor();
+        check(`${tag} lock: unlocked, it has its update again`, (await rowUpdate('AppleSkin').count()) === 1);
+      }
 
       // A: the first time
       await rowUpdate('Sodium').first().click();
