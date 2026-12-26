@@ -11,6 +11,12 @@ test("only Havi Hub's own page is given files", () => {
   assert.equal(mayAsk({ resourceType: 'mainFrame', frame: { url: '' } }), true);
   assert.equal(mayAsk({ resourceType: 'image', frame: { url: OWN } }), true);
   assert.equal(mayAsk({ resourceType: 'xhr', frame: { url: VIDEO } }), false);
+  // the first files of the window's page, before its address is known
+  const type = (t) => ({ getType: () => t });
+  assert.equal(mayAsk({ resourceType: 'script', frame: { url: '', parent: null }, webContents: type('window') }), true);
+  assert.equal(mayAsk({ resourceType: 'script', frame: { url: '', parent: null }, webContents: type('webview') }), false);
+  assert.equal(mayAsk({ resourceType: 'script', frame: { url: '', parent: {} }, webContents: type('window') }), false);
+  assert.equal(mayAsk({ resourceType: 'script', frame: { url: VIDEO, parent: null }, webContents: type('window') }), false);
   assert.equal(mayAsk({ resourceType: 'subFrame', frame: { url: '' } }), false, 'a frame being made');
   assert.equal(mayAsk({ resourceType: 'xhr', frame: null }), false);
   const gone = {
