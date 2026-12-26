@@ -11,7 +11,7 @@ import { Modal } from '../components/Modal.jsx';
 import { timeAgo, formatDate, formatSize, compareVersions, shownName } from '../lib/format.js';
 import { useApp } from '../lib/store.jsx';
 import { call, platform, on } from '../lib/api.js';
-import { t, LANGUAGES, getLanguage } from '../lib/i18n.js';
+import { t, tm, LANGUAGES, getLanguage } from '../lib/i18n.js';
 import EnvVarsEditor from '../components/EnvVarsEditor.jsx';
 import MemoryFields from '../components/MemoryFields.jsx';
 import LibraryPath from '../components/LibraryPath.jsx';
@@ -509,7 +509,7 @@ export default function Settings() {
           {section === 'privacy' ? (
             <>
               <h1>{t('Privacidad')}</h1>
-              <Section desc={t('No se recopila nada: tus cuentas, perfiles y ajustes quedan en tu PC. Solo hay conexión con Microsoft y Mojang (cuentas, skins y el juego), Modrinth y CurseForge (buscar y descargar; sin key, CurseForge va por el mirror MCIM), GitHub y Prism Launcher (el motor y, una vez al día, los avisos sobre mods), Adoptium (Java), Fabric, Forge y los otros cargadores, los servidores que agregas, Discord (lo que juegas y las invitaciones, con la dirección de tu servidor o mundo en LAN), mclo.gs (los logs que subes) y las redes de Havikun en Inicio.')}>
+              <Section desc={t('No se recopila nada: tus cuentas, perfiles y ajustes quedan en tu PC. Solo hay conexión con Microsoft y Mojang (cuentas, skins y el juego), Modrinth y CurseForge (buscar y descargar; sin key, CurseForge va por el mirror MCIM), GitHub y Prism Launcher (el motor, las versiones nuevas de Havi Hub y, una vez al día, los avisos sobre mods), Adoptium (Java), Fabric, Forge y los otros cargadores, los servidores que agregas, Discord (lo que juegas y las invitaciones, con la dirección de tu servidor o mundo en LAN), mclo.gs (los logs que subes) y las redes de Havikun en Inicio.')}>
                 <button className="link-btn" onClick={() => call('app.openExternal', 'https://havihub.github.io/privacy/')}>
                   {t('Ver la política de privacidad')}
                 </button>
@@ -879,6 +879,78 @@ function ApiKeyInput({ value, onSave, placeholder }) {
   );
 }
 
+// Havi Hub's own version and its updates (main/appupdate.js): the AppImage
+// installs them, the other builds only say there is one
+function AppUpdate({ app }) {
+  const st = app.updateStatus;
+  const [busy, setBusy] = useState(false);
+  if (!st || st.mode === 'none') return null; // run from the source code
+  const ask = async (method) => {
+    setBusy(true);
+    try {
+      const r = await call(method);
+      // (a newer one is on the card, with its button, and one just installed has its own notice)
+      if (r && r.error) app.toast(tm(r.error), { type: 'error' });
+      else if (!r || r.newer || r.ready !== st.ready) return;
+      else if (r.ready) app.toast(t('La versión {v} está lista. Se usará la próxima vez que abras Havi Hub.', { v: r.ready }), { type: 'success' });
+      else app.toast(r.published ? t('Ya tienes la última versión de Havi Hub ({v})', { v: r.version }) : t('Todavía no hay versiones publicadas de Havi Hub.'), { type: r.published ? 'success' : 'info' });
+    } catch (e) {
+      app.showError(e);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const working = busy || st.working;
+  const self = st.mode === 'auto';
+  // one is ready, and a newer one could not be installed: the ready one is what there is
+  const newer = st.newer && !(st.ready && st.error);
+  let line;
+  if (st.holding) line = t('La versión {v} se instalará cuando cierres el juego.', { v: st.holding });
+  else if (st.downloading) line = t('Descargando Havi Hub {v}…', { v: st.downloading });
+  else if (newer) line = t('Versión {v} (hay una nueva: {n})', { v: st.version, n: st.latest });
+  else if (st.ready) line = t('La versión {v} está lista. Se usará la próxima vez que abras Havi Hub.', { v: st.ready });
+  else line = st.latest ? t('Versión {v} · al día', { v: st.version }) : t('Versión {v}', { v: st.version });
+  const notes = [st.lastCheck ? t('Última revisión: {when}', { when: timeAgo(st.lastCheck) }) : '', st.error ? tm(st.error) : ''];
+  return (
+    <>
+      <div className="engine-card app-update">
+        <Icon name="download" size={30} />
+        <div className="engine-main">
+          <strong>{t('Havi Hub')}</strong>
+          <span role="status">{line}</span>
+          <small>{notes.filter(Boolean).join(' · ')}</small>
+          {st.downloading && !st.holding ? <Progress value={st.progress} indeterminate={!st.progress} className="engine-progress" /> : null}
+        </div>
+        <Button variant="secondary" icon="refresh" loading={working} aria-label={t('Buscar actualización de Havi Hub')} onClick={() => ask('update.check')}>
+          {t('Buscar actualización')}
+        </Button>
+        {newer ? (
+          <Button variant="primary" icon={self ? 'download' : 'external'} disabled={working} onClick={() => (self ? ask('update.install') : call('app.openExternal', st.page).catch(app.showError))}>
+            {self ? t('Actualizar a {v}', { v: st.latest }) : t('Ver la descarga')}
+          </Button>
+        ) : st.ready ? (
+          <Button variant="primary" disabled={working || app.running.size > 0} data-tip={app.running.size > 0 ? t('Cierra el juego antes de reiniciar Havi Hub.') : undefined} onClick={() => call('update.restart').catch(app.showError)}>
+            {t('Reiniciar ahora')}
+          </Button>
+        ) : null}
+      </div>
+      {st.locked ? (
+        <p className="muted small">
+          {st.forEveryone
+            ? t('Esta copia es para todos los usuarios del equipo. Para actualizarla, abre el AppImage nuevo y repite «Instalar para todos».')
+            : t('La carpeta donde está este AppImage no deja reemplazarlo. Muévelo a una carpeta tuya y ábrelo desde ahí para que se actualice solo.')}
+        </p>
+      ) : null}
+      <Field
+        label={self ? t('Actualizar Havi Hub automáticamente') : t('Avisar cuando salga una versión nueva de Havi Hub')}
+        hint={self ? t('Al abrir Havi Hub y cada 6 horas, nunca mientras juegas. Apagado, lo actualizas tú.') : t('Al abrir Havi Hub y cada 6 horas. Se actualiza descargando el archivo nuevo.')}
+      >
+        <Toggle checked={app.config.appAutoUpdate !== false} onChange={(v) => call('update.setAuto', v).catch(app.showError)} />
+      </Field>
+    </>
+  );
+}
+
 // a newer engine than the one in use (or than the one waiting for the game to close)
 const isNewer = (st) => Boolean(st.latest && st.version && compareVersions(st.latest, st.pending || st.version) > 0);
 
@@ -1032,6 +1104,7 @@ function LauncherSection({ app, pget, pbool, pset, cset }) {
     <>
       <h1>{t('Launcher')}</h1>
       <Section title={t('Havi Hub')}>
+        <AppUpdate app={app} />
         <EngineStatus app={app} />
         <span className="label">{t('Carpeta de datos de Havi Hub')}</span>
         <div className="row">

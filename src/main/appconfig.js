@@ -9,6 +9,7 @@ const DEFAULTS = {
   dataDir: '', // Havi Hub's own launcher data ('' = <app data>/launcher)
   engineExe: '', // advanced: use this Prism Launcher executable instead of the managed engine
   engineAutoUpdate: true, // look for a newer engine at start and every 6 hours, and install it (Ajustes → Launcher)
+  appAutoUpdate: true, // the same for Havi Hub itself (appupdate.js): the AppImage installs it, the other builds only say so
   legacyPrismDir: '', // Prism Launcher folder Havi Hub once worked on directly (offered for import)
   importPromptDone: false,
   welcomeDone: false, // the first-start welcome was finished (renderer/components/Welcome.jsx)

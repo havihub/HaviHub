@@ -115,7 +115,7 @@
   ${endIf}
   ; electron-builder leaves a copy of this installer (about 100 MB) in
   ; %LOCALAPPDATA%\havihub-updater (havi-hub-updater under the old name), for an
-  ; automatic updater to build smaller updates from. Havi Hub does not update
+  ; automatic updater to build smaller updates from. On Windows Havi Hub does not update
   ; itself yet, so the copy only takes space.
   ${if} $installMode == "all"
     SetShellVarContext current

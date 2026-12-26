@@ -49,6 +49,7 @@ export function AppProvider({ children }) {
   const [running, setRunning] = useState(new Set());
   const [launching, setLaunching] = useState(new Set());
   const [engineStatus, setEngineStatus] = useState(null);
+  const [updateStatus, setUpdateStatus] = useState(null); // Havi Hub's own updates
   const [toasts, setToasts] = useState([]);
   const [dialogs, setDialogs] = useState([]);
   const [history, setHistory] = useState(() => ({ stack: [resumeRoute() || { page: 'library' }], index: 0 }));
@@ -195,6 +196,7 @@ export function AppProvider({ children }) {
     if (!freshConfig(s.config) && lastConfig.current) s.config = lastConfig.current;
     setAppState(s);
     if (s.engine) setEngineStatus(s.engine);
+    if (s.update) setUpdateStatus(s.update);
     return s;
   }, [freshConfig]);
 
@@ -355,6 +357,17 @@ export function AppProvider({ children }) {
       }),
       on('window:maximized', (m) => setMaximized(m)),
       on('engine:status', (st) => setEngineStatus(st)),
+      on('update:status', (st) => setUpdateStatus(st)),
+      on('update:ready', ({ version, gameOpen }) =>
+        toast(t('Havi Hub {v} está lista. Se usará la próxima vez que lo abras.', { v: version }), {
+          type: 'success',
+          duration: 12000,
+          action: gameOpen ? undefined : { label: t('Reiniciar ahora'), onClick: () => call('update.restart').catch(showError) },
+        }),
+      ),
+      on('update:available', ({ version, page }) =>
+        toast(t('Salió Havi Hub {v}.', { v: version }), { duration: 12000, action: { label: t('Ver la descarga'), onClick: () => call('app.openExternal', page).catch(showError) } }),
+      ),
       // a modpack installed with key bindings of its own: whose to use (ModpackKeysDialog)
       on('modpack:keys', async ({ id, name }) => {
         const choice = await openDialog(ModpackKeysDialog, { name });
@@ -548,6 +561,7 @@ export function AppProvider({ children }) {
       appState,
       config,
       engineStatus,
+      updateStatus,
       launching,
       instances,
       groups,
@@ -588,7 +602,7 @@ export function AppProvider({ children }) {
       seasonPreview,
       setSeasonPreview,
     }),
-    [season, seasonColors, seasonPreview, appState, config, engineStatus, launching, instances, groups, groupImages, instancesLoaded, accounts, activeAccount, tasks, running, toasts, route, history, maximized, langVersion, contentVersion, skinsVersion, navigate, back, forward, patchRoute, toast, dismissToast, holdToast, showError, confirm, prompt, openDialog, refreshState, refreshInstances, refreshAccounts, updateConfig, setConfigKey, setLayout, launch],
+    [season, seasonColors, seasonPreview, appState, config, engineStatus, updateStatus, launching, instances, groups, groupImages, instancesLoaded, accounts, activeAccount, tasks, running, toasts, route, history, maximized, langVersion, contentVersion, skinsVersion, navigate, back, forward, patchRoute, toast, dismissToast, holdToast, showError, confirm, prompt, openDialog, refreshState, refreshInstances, refreshAccounts, updateConfig, setConfigKey, setLayout, launch],
   );
 
   return (

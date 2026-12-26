@@ -12,7 +12,13 @@ function mayAsk(d) {
   // (the window's own page: where it may go is decided by will-navigate, window.js)
   if (d.resourceType === 'mainFrame') return true;
   try {
-    return own(d.frame && d.frame.url); // (a frame that is already gone: no)
+    const { frame } = d; // (one that is already gone: no)
+    if (own(frame && frame.url)) return true;
+    // The window's own page can ask for its first files before Electron knows
+    // its address: refused then, the window would stay black. Only a window
+    // of Havi Hub's own (never a webview or a frame) is taken at its word:
+    // it can't have gone to another page (will-navigate).
+    return Boolean(frame && frame.url === '' && frame.parent === null && d.webContents && d.webContents.getType() === 'window');
   } catch {
     return false;
   }

@@ -63,7 +63,7 @@ function topics(app) {
         },
         {
           q: t('¿Cómo se actualiza Havi Hub?'),
-          a: t('El motor se actualiza solo. Para actualizar el launcher, instala la versión nueva encima: no pierdes nada.'),
+          a: t('El motor se actualiza solo, y en Linux el AppImage también. Con los otros instaladores, un aviso te dice cuándo hay una versión nueva: instálala encima y no pierdes nada.'),
         },
       ],
     },
