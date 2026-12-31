@@ -266,6 +266,8 @@ async function saving(cp) {
   if (win) console.log(`(the dialog:\n${pressed.trim()})`);
   if (r.code !== 7) console.log(`--- stdout\n${r.out}\n--- stderr\n${r.err}`);
   expect(Boolean(to) && fs.readFileSync(to, 'utf8') === 'video', `a mod's "save as" ends in the profile (${r.res.save})`);
+  // (the desktop, which the game can't see: Windows asked for a permission)
+  if (win) expect(/goes on without looking at/.test(r.err) || !/\[Continue\]/.test(pressed), 'and nobody is asked for a permission for it');
 }
 // (what each window says, and Save pressed once the dialog itself is there and
 // nothing is over it)
