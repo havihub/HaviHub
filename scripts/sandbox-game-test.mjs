@@ -31,6 +31,11 @@ if (!sandbox.supported()) {
 
 // first, the engine that opens the game: with no window of its own (once)
 if (!process.env.HH_GAME_VERSION) {
+  // (it needs a package of npm, which CI doesn't install for these checks)
+  if (process.env.CI && !fs.existsSync(path.join(root, 'node_modules', 'yauzl'))) {
+    const npm = spawnSync('npm', ['ci', '--ignore-scripts', '--no-audit', '--no-fund'], { cwd: root, stdio: 'inherit', shell: win });
+    if (npm.status !== 0) process.exit(1);
+  }
   const r = spawnSync(process.execPath, [path.join(root, 'scripts', 'engine-hidden-test.mjs')], { stdio: 'inherit' });
   if (r.status !== 0) process.exit(1);
 }
