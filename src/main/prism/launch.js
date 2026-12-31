@@ -13,7 +13,8 @@ const enginewatch = require('./enginewatch');
 const { UserError, textOf } = require('../../shared/usertext');
 
 class Launcher {
-  constructor(ctxProvider, emit, { engine, prepare, gameDir, onEngineStart, ensureJava, beforeStart, lastCheck, whyFailed, closeHung, beforeEngine, engineIdle, gamePid, restoring, hideEngine, onDownload, watching, console: gameConsole } = {}) {
+  constructor(ctxProvider, emit, { engine, prepare, gameDir, onEngineStart, ensureJava, beforeStart, lastCheck, whyFailed, closeHung, beforeEngine, engineIdle, gamePid, restoring, hideEngine, onDownload, watching, onTimes, console: gameConsole } = {}) {
+    this.onTimes = onTimes || (() => {});
     // whether the engine opens this profile without showing its own windows
     // (services.js), and what is told of the files it downloads meanwhile
     this.hideEngine = hideEngine || (async () => false);
@@ -78,8 +79,17 @@ class Launcher {
     if (this.restoring(id)) throw new UserError('Espera a que el mundo vuelva a su punto');
     this.starting.add(id);
     this.emit('instance:running', { id, running: true, preparing: true });
+    // how long each step took, for Havi Hub's log: a slow start can be told by it
+    const times = [];
+    let last = Date.now();
+    const mark = (step) => {
+      const now = Date.now();
+      times.push([step, now - last]);
+      last = now;
+    };
     let exe;
     let java = null;
+    let hung = null;
     this.unwanted.delete(id);
     // "Detener" while it is being prepared: it ends at the next step
     const wanted = () => {
@@ -103,12 +113,14 @@ class Launcher {
       throw e;
     };
     try {
-      // (a game left open after quitting would take this start and not open it)
-      await this.closeHung().catch(() => {});
-      wanted();
+      // (a game left open after quitting would take this start and not open it:
+      // closed before the engine opens, and looked for while the rest is made
+      // ready, as on Windows looking takes seconds)
+      hung = this.closeHung().catch(() => {});
       exe = await Promise.race([this.engine.ensure(), stop]);
       this.using.add(id);
       wanted();
+      mark('engine');
       // the engine's settings and the Java its Minecraft needs (8, 17, 21…,
       // downloaded if missing) at the same time
       const prepared = Promise.resolve(this.prepare(exe, id));
@@ -116,6 +128,7 @@ class Launcher {
       const found = Promise.race([this.ensureJava(id, { wanted: () => this.starting.has(id) && !this.unwanted.has(id) }), stop]);
       [, java] = await Promise.all([prepared, found]).catch((e) => prepared.catch(() => {}).then(() => Promise.reject(e)));
       wanted();
+      mark('profile and Java');
     } catch (err) {
       // (stopped here, or its download in Descargas)
       if (err.code === 'CANCELLED') return stopped(err);
@@ -126,7 +139,8 @@ class Launcher {
       throw e;
     }
     // (a step that went wrong is said in the console; the game may start all the same)
-    const forge = await this.beforeStart(id).catch((e) => ({ ok: false, output: String(e.message || e) }));
+    const [forge] = await Promise.all([this.beforeStart(id).catch((e) => ({ ok: false, output: String(e.message || e) })), hung]);
+    mark('forge');
     // a Java the person chose that had to give way is said in the console
     await this.openConsole(id, { server, world, offline, offlineName, javaReplaced: java && java.replaced ? { ...java.replaced, now: java.major } : null, javaKept: java && java.kept ? java.kept : null, forge });
     const late = () => {
@@ -195,6 +209,8 @@ class Launcher {
         /* only cosmetic */
       }
     };
+    mark('last checks');
+    this.onTimes(id, times);
     try {
       entry.open();
     } catch (e) {

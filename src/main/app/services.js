@@ -236,6 +236,7 @@ async function initPrism() {
           gameDir: async (id) => gameDirOf(await need('instances').locate(id)),
           onEngineStart: watchEngineWindows,
           hideEngine,
+          onTimes: (id, times) => applog.write('INFO', [`[start] ${id}: ${times.map(([k, ms]) => `${k} ${ms} ms`).join(', ')}`]),
           onDownload: (id, bytes) => require('./launchtask').onDownload(id, bytes),
           console: new GameConsole({
             dir: consolesDir,
@@ -317,6 +318,8 @@ async function initPrism() {
   const { adoptUnknown } = require('../platforms/adopt');
   const { knownFiles } = require('../knownfiles');
   knownFiles.use(() => path.join(app.getPath('userData'), 'security'));
+  const { fileSums } = require('../filesums');
+  fileSums.use(() => path.join(app.getPath('userData'), 'security'));
   const jars = new JarInfoCache(ownDir('cache'));
   const where = async (id) => {
     const root = await instances.locate(id);
@@ -332,7 +335,7 @@ async function initPrism() {
   services.modreview = new (require('../modreview').ModReview)({ file: path.join(app.getPath('userData'), 'mod-review.json'), content, cache: jars, known: () => services.modnotes.get(), projectOf: (sha1) => knownFiles.get(sha1) });
   // the notes about servers the person wrote (serverreview.js)
   services.serverreview = new (require('../serverreview').ServerReview)({ file: path.join(app.getPath('userData'), 'server-review.json') });
-  services.history = new History({ dataDir: () => state.ctx && state.ctx.dataDir, locate: where, isRunning });
+  services.history = new History({ dataDir: () => state.ctx && state.ctx.dataDir, locate: where, isRunning, sums: fileSums });
   services.security = new Security({
     content,
     history: services.history,
@@ -342,6 +345,7 @@ async function initPrism() {
     dir: path.join(app.getPath('userData'), 'security'),
     cache: jars,
     known: knownFiles,
+    sums: fileSums,
   });
   services.activity = new Activity({
     dir: path.join(app.getPath('userData'), 'activity'),
