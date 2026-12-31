@@ -68,7 +68,7 @@ public class W {
   [DllImport("user32.dll")] static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
   static string Cls(IntPtr h) { var s = new StringBuilder(64); GetClassName(h, s, 64); return s.ToString(); }
   static string Txt(IntPtr h) { var s = new StringBuilder(300); SendMessage(h, 13, (IntPtr)300, s); return s.ToString(); }
-  public static IntPtr Main(uint pid) { IntPtr r = IntPtr.Zero; EnumWindows((h, l) => { uint p; GetWindowThreadProcessId(h, out p); if (p == pid && IsWindowVisible(h) && Cls(h) == "#32770" && GetDlgItem(h, 1) != IntPtr.Zero) { r = h; return false; } return true; }, IntPtr.Zero); return r; }
+  public static IntPtr Find(uint pid) { IntPtr r = IntPtr.Zero; EnumWindows((h, l) => { uint p; GetWindowThreadProcessId(h, out p); if (p == pid && IsWindowVisible(h) && Cls(h) == "#32770" && GetDlgItem(h, 1) != IntPtr.Zero) { r = h; return false; } return true; }, IntPtr.Zero); return r; }
   public static string Texts(IntPtr w) { var o = new List<string>(); EnumChildWindows(w, (h, l) => { if (IsWindowVisible(h) && (Cls(h) == "Static" || Cls(h) == "Button")) { var t = Txt(h).Trim(); if (t != "") o.Add(t.Replace((char)13, (char)32).Replace((char)10, (char)32)); } return true; }, IntPtr.Zero); return String.Join(" | ", o); }
   public static bool Can(IntPtr w, int id) { var b = GetDlgItem(w, id); return b != IntPtr.Zero && IsWindowVisible(b) && IsWindowEnabled(b); }
   public static void Click(IntPtr w, int id) { PostMessage(GetDlgItem(w, id), 0xF5, IntPtr.Zero, IntPtr.Zero); }
@@ -77,7 +77,7 @@ public class W {
 "@
 $p = Start-Process -FilePath $env:HH_SETUP -PassThru
 $w = [IntPtr]::Zero
-for ($i = 0; $i -lt 120 -and $w -eq [IntPtr]::Zero; $i++) { Start-Sleep -Milliseconds 500; $w = [W]::Main($p.Id) }
+for ($i = 0; $i -lt 120 -and $w -eq [IntPtr]::Zero; $i++) { Start-Sleep -Milliseconds 500; $w = [W]::Find($p.Id) }
 if ($w -eq [IntPtr]::Zero) { 'no window'; exit 1 }
 Start-Sleep 1
 function Say($n) { if ($p.HasExited) { "$n CLOSED"; exit 1 }; "$n " + [W]::Texts($w) }
