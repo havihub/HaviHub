@@ -21,9 +21,11 @@ Havi Hub es un launcher completo para Windows y Linux:
 ### Windows
 
 1. Descarga `HaviHub-<versión>-Setup.exe` y haz doble clic en él (si aparece "Windows protegió su PC": **Más información** → **Ejecutar de todas formas**).
-2. Elige la carpeta donde se instala o deja la que propone (`%LOCALAPPDATA%\Programs\havihub`; si eliges otra, adentro se crea una carpeta `havihub`) y presiona **Siguiente**. No hacen falta permisos de administrador.
-3. Al terminar, presiona **Terminar**: Havi Hub se abre solo, con la bienvenida (punto 3).
-4. Desde ahora está en el **menú Inicio** (escribe "Havi Hub"), en el **escritorio** y en **Aplicaciones instaladas**.
+2. El asistente te da la bienvenida, muestra la licencia y te cuenta qué se instala, qué necesitas y dónde se guardan tus cosas. Avanza con **Siguiente**; con **Atrás** vuelves a la página anterior.
+3. Elige la carpeta donde se instala o deja la que propone (`%LOCALAPPDATA%\Programs\havihub`; si eliges otra, adentro se crea una carpeta `havihub`) y presiona **Siguiente**. No hacen falta permisos de administrador.
+4. Revisa el resumen, elige si quieres accesos directos en el escritorio y en el menú Inicio, y presiona **Instalar**.
+5. Al terminar, presiona **Terminar**: Havi Hub se abre solo, con la bienvenida (punto 3).
+6. Desde ahora está en el **menú Inicio** (escribe "Havi Hub"), en el **escritorio** y en **Aplicaciones instaladas**.
 
 Para actualizar, di que sí cuando Havi Hub te avise (mira **Actualizar Havi Hub**, más abajo). También puedes descargar el instalador nuevo y abrirlo de la misma forma: ya trae elegida la carpeta donde lo instalaste. Si Havi Hub está abierto, el instalador te avisa y lo cierra (presiona **Aceptar**). Se conservan tus perfiles, cuentas, ajustes y el diseño que elegiste.
 
@@ -314,7 +316,7 @@ En **Servidores** → **Mis servidores** → **Perfil para un servidor con mods*
 
 ### Pasar un perfil a otro PC de tu red
 
-En el equipo que lo tiene: **⋮** en el perfil → **Compartir perfil** → **Red local** → **Compartir**. Havi Hub prepara el perfil (sin los datos de ese PC: comandos, Java y variables, ni tus notas ni la cuenta con la que lo juegas) y muestra un código de 6 cifras. En el otro equipo: **Biblioteca** → **Importar** → **Desde la red local…**, elige el perfil, escribe el código y pulsa **Recibir**. Se deja de compartir a los 30 minutos, al pulsar **Dejar de compartir**, o tras 30 códigos incorrectos (un mismo equipo solo puede equivocarse 5 veces). El perfil viaja sin cifrar por tu red: compártelo solo en redes en las que confíes. Si no aparece, revisa que los dos PC estén en la misma red y que el cortafuegos deje pasar a Havi Hub.
+En el equipo que lo tiene: **⋮** en el perfil → **Compartir perfil** → **Red local** → **Compartir**. Havi Hub prepara el perfil (sin los datos de ese PC: comandos, Java y variables, ni tus notas ni la cuenta con la que lo juegas) y muestra un código de 6 cifras. El mismo código sirve para todos los que quieran el perfil, a la vez o más tarde: se deja de compartir media hora después del último que lo recibió (o cuando presiones **Dejar de compartir**). En el otro equipo: **Biblioteca** → **Importar** → **Desde la red local…**, elige el perfil, escribe el código y pulsa **Recibir**. También se deja de compartir tras 30 códigos incorrectos (un mismo equipo solo puede equivocarse 5 veces) y, como mucho, a las 4 horas. Si la lista se queda vacía, presiona **Actualizar** para buscar desde el principio. El perfil viaja sin cifrar por tu red: compártelo solo en redes en las que confíes. Si no aparece, revisa que los dos PC estén en la misma red y que el cortafuegos deje pasar a Havi Hub.
 
 ### Exportar información de diagnóstico
 
@@ -743,7 +745,10 @@ El icono de etiqueta de cada servidor abre **Proponer un aviso**. Ahí eliges el
 2. Haz clic en una tecla y presiona la nueva. También sirven **todos los botones del mouse**, incluidos los laterales (**atrás** y **adelante**): mientras eliges una tecla, esos botones solo sirven para asignarla y no te cambian de página. Cuando no estás asignando, el botón **atrás** del mouse vuelve a la página anterior como siempre. **Esc** deja la tecla sin asignar.
 3. Si una tecla ya la usa otra acción, aparece un **⚠** rojo (pasa el mouse para ver cuál).
 4. El ícono del reloj (a la derecha) la devuelve a la de Minecraft.
-5. Se aplican solas a los perfiles nuevos. Para los que ya tienes: **Aplicar las teclas a todos los perfiles** (cierra el juego antes). Funciona también con versiones antiguas (1.12 y anteriores).
+5. Se aplican solas a los perfiles nuevos. Para los que ya tienes: **Aplicar las teclas a todos los perfiles** (cierra el juego antes).
+6. Para que un solo perfil deje los controles que tiene (los de un modpack, por ejemplo) y use los tuyos: **Opciones del perfil → Opciones del juego → Controles → Usar mis controles** y **Guardar**. Cambia todas las teclas de Minecraft, la sensibilidad, el mouse invertido y el salto automático; las teclas de los mods se quedan como están.
+
+Funciona también con versiones antiguas (1.12 y anteriores).
 
 ## 16. Cuentas
 

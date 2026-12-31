@@ -436,7 +436,7 @@ const handlers = {
       const settings = await need('modpacks').archiveLaunchSettings(files[0]);
       if (settings.length) return { confirm: 'launchSettings', path: files[0], settings };
     }
-    const r = await need('modpacks').importArchive(files[0], { group: opts.group, launchSettings: opts.launchSettings });
+    const r = await need('modpacks').importArchive(files[0], { group: opts.group, launchSettings: opts.launchSettings, name: require('../lan').receivedName(files[0]) });
     emit('instances:changed', {});
     return r;
   },

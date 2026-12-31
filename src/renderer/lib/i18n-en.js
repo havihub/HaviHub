@@ -3395,5 +3395,10 @@ export default {
  "Los de Ajustes → Minecraft. Las teclas de los mods no cambian.": "The ones in Settings → Minecraft. The mods' keys don't change.",
  "Este perfil ya tiene tus controles": "This profile already has your controls",
  "1 control cambiado. Guarda para aplicarlo.": "1 control changed. Save to apply it.",
- "{n} controles cambiados. Guarda para aplicarlos.": "{n} controls changed. Save to apply them."
+ "{n} controles cambiados. Guarda para aplicarlos.": "{n} controls changed. Save to apply them.",
+ "El mismo código sirve para todos: pueden usarlo varios a la vez, o más tarde.": "The same code works for everyone: several can use it at once, or later.",
+ "Enviando a 1 equipo": "Sending to 1 computer",
+ "Enviando a {n} equipos": "Sending to {n} computers",
+ "Lista actualizada": "List updated",
+ "Otros lo están recibiendo. Empieza solo en cuanto haya lugar.": "Others are receiving it. It starts by itself as soon as there is room."
 };

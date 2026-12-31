@@ -7877,6 +7877,19 @@ html[lang='es'] :is(.cat-list, .ac-cat, .ac-chip, .ac-cat-grid) {
   gap: 10px;
   flex-wrap: wrap;
 }
+.lan-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.lan-head > p {
+  margin: 0;
+  min-width: 0;
+}
+.lan-head > button {
+  flex-shrink: 0;
+}
 .lan-code {
   font-size: 40px;
   font-weight: 700;
