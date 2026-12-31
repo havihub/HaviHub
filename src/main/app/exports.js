@@ -50,7 +50,7 @@ async function finished(game, { since, now = Date.now(), still = STILL }) {
     for (const n of names) {
       const file = path.join(at, n);
       const st = await fsp.lstat(file).catch(() => null);
-      if (!st || !st.isFile() || !st.size || st.nlink > 1 || st.mtimeMs < since || now - st.mtimeMs < still) continue;
+      if (!st || !st.isFile() || !st.size || st.nlink > 1 || st.mtimeMs < since || (still && now - st.mtimeMs < still)) continue;
       out.push({ file, name: n, size: st.size, key: `${file}|${st.size}|${st.mtimeMs}` });
     }
   }
@@ -113,7 +113,7 @@ class Exports {
     return saved;
   }
 
-  // the game ended: nobody writes any more
+  // the game ended: nobody writes any more, so whatever is there is finished
   end() {
     clearInterval(this.timer);
     return this.look(0);

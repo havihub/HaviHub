@@ -50,8 +50,9 @@ test('finished exports, and nothing else, are copied out; the profile keeps its 
   assert.equal(said.length, 1, 'once each');
   // the game ends: what was being written is finished too; a name already there is not written over
   put(game, 'clip.mp4', 'another take', 30000);
+  put(game, 'last.mp4', 'video', -5); // (the disk's clock goes by smaller steps: later than "now")
   await x.end();
-  assert.deepEqual(said[1], ['clip (2).mp4', 'writing.mp4']);
+  assert.deepEqual(said[1], ['clip (2).mp4', 'last.mp4', 'writing.mp4']);
   assert.equal(fs.readFileSync(path.join(folder, 'clip.mp4'), 'utf8'), 'video');
   assert.deepEqual(fs.readdirSync(folder).filter((n) => n.endsWith('.part')), []);
 });
