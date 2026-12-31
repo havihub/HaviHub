@@ -101,8 +101,10 @@ if ($p.WaitForExit(20000)) { "code $($p.ExitCode)" } else { 'still open'; $p.Kil
 try {
   // as a person installs it: and Back goes back, it doesn't close it
   const by = wizard(setup);
+  // (the free space of the disk changes by itself)
+  const same = (l) => JSON.stringify(l).replace(/[\d.,]+ ?[KMGT]B/g, '');
   check('the wizard has five pages before it installs, all different', by.pages.length === 5 && new Set(by.pages).size === 5);
-  check('Back goes through them to the first one', by.back.length === 4 && JSON.stringify(by.back) === JSON.stringify(by.pages.slice(0, 4).reverse()));
+  check('Back goes through them to the first one', by.back.length === 4 && same(by.back) === same(by.pages.slice(0, 4).reverse()));
   check('installed with the wizard', by.end === 'code 0' && fs.existsSync(exe), by.end);
   check('and not opened, with its box not ticked', !open('Havi Hub.exe').length);
   const out = spawnSync(path.join(home, 'Uninstall Havi Hub.exe'), ['/S', `_?=${home}`], { timeout: 180000 });

@@ -247,7 +247,51 @@ async function openingAndArrivals() {
   if (!win) expect(fs.statSync(path.join(work, 'cache', 'games', 'Mi perfil')).isDirectory(), "the profile's ~/.cache is its own, and kept");
   expect(o.res.read4 === 'read', `a resource pack moved in while it is open can be read (${o.res.read4})`);
   expect(o.res.read5 === 'read', `and a folder moved in, with what is in it (${o.res.read5})`);
+  await saving(main.cp);
 }
+
+// What a mod exports: "save as", as Flashback asks for it (SDL's own dialog).
+// Linux: the sandbox answers it, with the profile's exports folder. Windows:
+// its real dialog, where a person presses Save. Either way what is saved is in
+// the profile, for Havi Hub to take out (src/main/app/exports.js)
+async function saving(cp) {
+  const press = win ? spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(PRESS_SAVE, 'utf16le').toString('base64')], { stdio: ['ignore', 'pipe', 'inherit'] }) : null;
+  let pressed = '';
+  if (press) press.stdout.on('data', (d) => (pressed += d));
+  const r = await run({ network: true, downloadsOn: false, main: { cp, args: ['Opener', path.join(mc, 'logs', 'latest.log'), '3', 'save:mi vídeo.mp4'] } });
+  if (press) press.kill();
+  const to = r.res.save || '';
+  if (win) console.log(`(the dialog: ${pressed.trim().replace(/\s+/g, ' ')})`);
+  if (r.code !== 7) console.log(`--- stdout\n${r.out}\n--- stderr\n${r.err}`);
+  expect(path.isAbsolute(to) && fs.existsSync(to) && fs.realpathSync(to).startsWith(fs.realpathSync(mc) + path.sep), `a mod's "save as" ends in the profile (${to})`);
+}
+const PRESS_SAVE = `
+Add-Type -TypeDefinition @'
+using System; using System.Text; using System.Runtime.InteropServices;
+public class P {
+  delegate bool F(IntPtr h, IntPtr l);
+  [DllImport("user32")] static extern bool EnumWindows(F f, IntPtr l);
+  [DllImport("user32")] static extern bool IsWindowVisible(IntPtr h);
+  [DllImport("user32")] static extern IntPtr GetDlgItem(IntPtr h, int i);
+  [DllImport("user32")] static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
+  [DllImport("user32", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr h, StringBuilder s, int n);
+  [DllImport("user32", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
+  public static string Press() {
+    string said = "";
+    EnumWindows((h, l) => {
+      var c = new StringBuilder(100); GetClassName(h, c, 100);
+      if (c.ToString() != "#32770" || !IsWindowVisible(h)) return true;
+      var t = new StringBuilder(200); GetWindowText(h, t, 200);
+      IntPtr b = GetDlgItem(h, 1);
+      said += "'" + t + "' ";
+      if (b != IntPtr.Zero) PostMessage(b, 0xF5, IntPtr.Zero, IntPtr.Zero);
+      return true;
+    }, IntPtr.Zero);
+    return said;
+  }
+}
+'@
+for ($i = 0; $i -lt 30; $i++) { Start-Sleep -Milliseconds 1000; $s = [P]::Press(); if ($s) { $s } }`;
 
 function probeFiles() {
   return {
