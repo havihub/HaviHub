@@ -16,15 +16,16 @@ const stopgame = require('./stopgame');
 const { UserError, textOf, tr } = require('../../shared/usertext');
 
 class Launcher {
-  constructor(ctxProvider, emit, { engine, prepare, gameDir, onEngineStart, ensureJava, beforeStart, lastCheck, whyFailed, closeHung, beforeEngine, engineIdle, gamePid, restoring, hideEngine, onDownload, watching, onTimes, whyWaits, engineDir, stopping, console: gameConsole } = {}) {
+  constructor(ctxProvider, emit, { engine, prepare, gameDir, onEngineStart, ensureJava, beforeStart, lastCheck, whyFailed, closeHung, beforeEngine, engineIdle, gamePid, restoring, hideEngine, onDownload, watching, onTimes, whyWaits, engineDir, stopping, cover, console: gameConsole } = {}) {
     this.onTimes = onTimes || (() => {});
     // why a hidden engine waits for an answer (services.js): { offline: name } to
     // open the game without internet, { error, signIn } to say it, or null
     this.whyWaits = whyWaits || (async () => null);
     this.engineDir = engineDir || (() => '');
     // whether the engine opens this profile without showing its own windows
-    // (services.js), and what is told of the files it downloads meanwhile
+    // (services.js): true, 'cover' (it has them, and cover() hides them) or false; and what is told of the files it downloads meanwhile
     this.hideEngine = hideEngine || (async () => false);
+    this.cover = cover || (async () => null);
     this.onDownload = onDownload || (() => {});
     // (sample: enginewatch.js; the times, shorter in the tests)
     this.watching = { sample: enginewatch.sample, every: 1000, waiting: 8000, forwarded: 20000, over: 20000, noLog: 4 * 60 * 1000, again: 60 * 1000, find: process.platform === 'win32' ? 15000 : 3000, poll: 1500, ...watching };
@@ -186,7 +187,9 @@ class Launcher {
       this.idle();
       throw e;
     }
-    const hidden = await Promise.resolve().then(() => this.hideEngine(exe, id)).catch(() => false);
+    const how = await Promise.resolve().then(() => this.hideEngine(exe, id)).catch(() => false);
+    const uncover = how === 'cover' ? await this.cover().catch(() => null) : null;
+    const hidden = how === true || Boolean(uncover);
     if (hidden && !this.engineOpen()) for (const pid of await enginewatch.leftWaiting(ctx.dataDir, { engineDir: this.engineDir() }).catch(() => [])) killTree(pid);
     // the engine that would take this start, if one is open (follow)
     const host = [...this.running.values()].find((o) => o.hidden && o.child.exitCode === null);
@@ -194,6 +197,7 @@ class Launcher {
     // (the last moment to stop: from here on there is an engine. What was
     // opened for it is put away again.)
     if (this.unwanted.has(id)) {
+      if (uncover) uncover();
       if (this.starting.size === 1 && !this.engineOpen()) Promise.resolve().then(() => this.engineIdle()).catch(() => {});
       late();
     }
@@ -203,11 +207,11 @@ class Launcher {
     if (offline) args.push('--offline', offlineName || 'Player');
     else if (profile) args.push('--profile', profile);
     const startedAt = Date.now();
-    const entry = { child: null, startedAt, stopped: false, preparing: true, adopted: false, hidden, hostBefore, offline: Boolean(offline), profile: profile || '' };
+    const entry = { child: null, startedAt, stopped: false, preparing: true, adopted: false, hidden, hostBefore, offline: Boolean(offline), profile: profile || '', uncover };
     // detached: the game keeps running if Havi Hub is closed (on Windows a
     // non-detached child is killed together with its parent)
     entry.open = () => {
-      const child = spawn(exe, [...args, ...(entry.more || []), ...(entry.hidden ? enginewatch.HIDDEN_ARGS : [])], {
+      const child = spawn(exe, [...args, ...(entry.more || []), ...(entry.hidden && !entry.uncover ? enginewatch.HIDDEN_ARGS : [])], {
         cwd: ctx.dataDir,
         ...(extraEnv ? { env: { ...process.env, ...extraEnv } } : {}),
         detached: true,
@@ -228,6 +232,7 @@ class Launcher {
       entry.open();
     } catch (e) {
       // (Node throws at once for a program Windows refuses to run)
+      if (uncover) uncover();
       const err = notOpened(e);
       over();
       this.emit('instance:running', { id, running: false, error: textOf(err) });
@@ -242,6 +247,7 @@ class Launcher {
     this.watchGameStart(id, entry);
     this.follow(id, entry);
     if (hidden) this.watchHidden(id, entry);
+    if (uncover) this.keepCovered(id, entry);
     entry.child.unref();
     return { pid: entry.child.pid, hidden };
   }
@@ -280,6 +286,26 @@ class Launcher {
       setTimeout(look, entry.preparing ? w.every : w.every * 5).unref();
     };
     setTimeout(look, w.every).unref();
+  }
+
+  // the engine is about to show something that has to be seen (a Microsoft sign-in)
+  uncoverAll() {
+    for (const r of this.running.values()) {
+      if (r.uncover) r.uncover();
+      r.uncover = null;
+    }
+  }
+
+  // The cover goes once the game is there (its windows are not the engine's),
+  // the start ended, or its window has to be seen
+  keepCovered(id, entry) {
+    const look = setInterval(() => {
+      if (this.running.get(id) === entry && entry.preparing && entry.uncover) return;
+      clearInterval(look);
+      if (entry.uncover) entry.uncover();
+      entry.uncover = null;
+    }, 500);
+    look.unref();
   }
 
   // The hidden engine waits for an answer: Havi Hub's, when it knows what is
@@ -328,6 +354,10 @@ class Launcher {
       return undefined;
     }
     entry.hidden = hidden;
+    if (!hidden && entry.uncover) {
+      entry.uncover();
+      entry.uncover = null;
+    }
     entry.inHidden = false;
     entry.startedAt = Date.now();
     try {
@@ -483,7 +513,7 @@ class Launcher {
       // (stopped by itself before its engine ended, stopOnly)
       if (this.running.get(id) !== entry) return idle();
       // (an engine that can't work without a screen says so by falling over)
-      if (entry.hidden && entry.preparing && !entry.stopped && (signal === 'SIGABRT' || NO_SCREEN.has(code))) {
+      if (entry.hidden && entry.preparing && !entry.stopped && !entry.uncover && (signal === 'SIGABRT' || NO_SCREEN.has(code))) {
         this.showEngine(id, entry).catch((e) => console.error('engine', e.message));
         return;
       }

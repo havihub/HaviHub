@@ -29,6 +29,7 @@ const { repairImportedEnv } = require('../prism/envrepair');
 const { IniFile, qtBool } = require('../util/ini');
 const enginewatch = require('../prism/enginewatch');
 const offscreen = require('../prism/offscreen');
+const { coverWindows } = require('../winhelper');
 const { winProcs } = require('../prism/winprocs');
 const { JavaInstaller } = require('../javainstall');
 const { SyncManager } = require('../sync');
@@ -241,6 +242,8 @@ async function initPrism() {
           hideEngine,
           whyWaits,
           engineDir: () => path.join(engineDir(), 'versions'),
+          // (a Microsoft sign-in is a window of the engine too: seen)
+          cover: async () => (state.login ? null : coverWindows({ engineDir: path.join(engineDir(), 'versions'), helper: helperFile('havihub-windows.exe') })),
           onTimes: (id, times) => applog.write('INFO', [`[start] ${id}: ${times.map(([k, ms]) => `${k} ${ms} ms`).join(', ')}`]),
           onDownload: (id, bytes) => require('./launchtask').onDownload(id, bytes),
           console: new GameConsole({
@@ -452,7 +455,10 @@ async function hideEngine(exe, id) {
   const inst = await IniFile.load(path.join(await need('instances').locate(id), 'instance.cfg'));
   const cfg = qtBool(inst.get('OverrideConsole', '')) ? inst : await state.ctx.loadCfg();
   if (qtBool(cfg.get('ShowConsole', ''))) return false;
-  return process.platform !== 'win32' || (Boolean(helperFile('havihub-windows.exe')) && offscreen.ready(exe, helperFile(offscreen.PLUGIN)));
+  if (process.platform !== 'win32') return true;
+  // (without Havi Hub's program nobody would tell when it waits for an answer)
+  if (!helperFile('havihub-windows.exe')) return false;
+  return (await offscreen.ready(exe, helperFile(offscreen.PLUGIN))) || 'cover';
 }
 
 // The hidden engine stopped before opening the game (prism/launch.js): the

@@ -5,10 +5,13 @@
 // shown or renamed (WinEvents), plus a scan every second as a safety net.
 //
 //   havihub-windows.exe --dir <engine folder> [--exe <engine.exe>]... --icon <file.ico>
-//                       [--title "Havi Hub"] [--aumid <AppUserModelID>] [--parent <pid>] [--log <file>]
+//                       [--title "Havi Hub"] [--aumid <AppUserModelID>] [--parent <pid>] [--log <file>] [--hide 1]
 //
 // Only windows of processes whose executable is <engine folder>\...\prismlauncher.exe
 // (or one of the --exe files) are touched; the game's own window never is.
+// --hide 1: none of them is seen, while a game is being opened by an engine that
+// can't work without windows (src/main/prism/offscreen.js); it says "ready" and
+// Havi Hub closes it once the game is there.
 // One helper runs at a time. It ends when Havi Hub has closed and no engine is
 // running, or after 45 seconds without engines.
 //
@@ -70,6 +73,7 @@ static PidEntry g_cache[CACHE_MAX];
 static int g_cacheCount;
 static HANDLE g_log = INVALID_HANDLE_VALUE;  // --log <file>: what the helper does
 static BOOL g_verbose;                       // --verbose 1: every engine window
+static BOOL g_hide;                          // --hide 1: no engine window is seen
 
 static void logf(const wchar_t *fmt, ...) {
   if (g_log == INVALID_HANDLE_VALUE) return;
@@ -250,8 +254,8 @@ static BOOL fixWindow(HWND hwnd, BOOL anyState) {
   wchar_t fixed[768];
   int n = GetWindowTextW(hwnd, text, 512);
   if (g_verbose) logf(L"engine window %p style %08lx ex %08lx %ls \"%ls\"", (void *)hwnd, (unsigned long)style, (unsigned long)exstyle, IsWindowVisible(hwnd) ? L"visible" : L"hidden", n > 0 ? text : L"");
-  if (!(style & WS_CAPTION) && !(exstyle & WS_EX_APPWINDOW)) return TRUE;
-  if (n > 0 && isProgressTitle(text)) {
+  if (!g_hide && !(style & WS_CAPTION) && !(exstyle & WS_EX_APPWINDOW)) return TRUE;
+  if (g_hide || (n > 0 && isProgressTitle(text))) {
     // fully transparent and off the taskbar from the moment it exists (no
     // flash when it is shown), then hidden
     if (!(exstyle & WS_EX_LAYERED) || !(exstyle & WS_EX_TOOLWINDOW)) {
@@ -310,7 +314,14 @@ static BOOL anyEngineRunning(void) {
 
 static int g_ticks;
 
+#define HIDE_EVERY 50  // ms between looks while hiding: a window that slips past the events is hardly seen
 static void tick(void) {
+  // (all of it once a second)
+  if (g_hide && g_ticks % (1000 / HIDE_EVERY)) {
+    g_ticks++;
+    EnumWindows(enumProc, 0);
+    return;
+  }
   g_cacheCount = 0;  // processes come and go (and PIDs are reused)
   if (g_ticks < 3) logf(L"scan %d", g_ticks);
   EnumWindows(enumProc, 0);
@@ -471,6 +482,10 @@ static BOOL CALLBACK seenProc(HWND hwnd, LPARAM lp) {
   DWORD pid = 0;
   GetWindowThreadProcessId(hwnd, &pid);
   if (pid != s->pid || !IsWindowVisible(hwnd)) return TRUE;
+  // (one made fully transparent, fixWindow, is there for nobody)
+  BYTE alpha = 255;
+  DWORD how = 0;
+  if ((GetWindowLongW(hwnd, GWL_EXSTYLE) & WS_EX_LAYERED) && GetLayeredWindowAttributes(hwnd, NULL, &alpha, &how) && (how & LWA_ALPHA) && !alpha) return TRUE;
   s->seen = TRUE;
   return FALSE;
 }
@@ -570,6 +585,8 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show) {
       copyArg(g_aumid, 256, v);
     } else if (wcscmp(k, L"--parent") == 0) {
       parent = (DWORD)wcstoul(v, NULL, 10);
+    } else if (wcscmp(k, L"--hide") == 0) {
+      g_hide = v[0] == L'1';
     } else if (wcscmp(k, L"--verbose") == 0) {
       g_verbose = v[0] == L'1';
     } else if (wcscmp(k, L"--log") == 0 && v[0]) {
@@ -580,7 +597,8 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show) {
   if (!g_dir[0] && !g_exeCount) return 2;
 
   // one helper at a time (a new one waits a moment in case the old one is ending)
-  HANDLE mutex = CreateMutexW(NULL, FALSE, L"Local\\HaviHubWindowHelper");
+  // (the one that hides is another: it lasts what a game takes to open)
+  HANDLE mutex = CreateMutexW(NULL, FALSE, g_hide ? L"Local\\HaviHubWindowHider" : L"Local\\HaviHubWindowHelper");
   if (mutex) {
     DWORD w = WaitForSingleObject(mutex, 5000);
     if (w != WAIT_OBJECT_0 && w != WAIT_ABANDONED) {
@@ -609,8 +627,10 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show) {
   HWINEVENTHOOK h2 = SetWinEventHook(EVENT_OBJECT_SHOW, EVENT_OBJECT_SHOW, NULL, onWinEvent, 0, 0, flags);
   HWINEVENTHOOK h3 = SetWinEventHook(EVENT_OBJECT_NAMECHANGE, EVENT_OBJECT_NAMECHANGE, NULL, onWinEvent, 0, 0, flags);
   logf(L"hooks %ls", h1 && h2 && h3 ? L"ready" : L"missing");
-  SetTimer(NULL, 0, 1000, NULL);
+  SetTimer(NULL, 0, g_hide ? HIDE_EVERY : 1000, NULL);
   tick();
+  // whoever opened it to hide them waits for this before opening the engine
+  if (g_hide) hh_answer("ready\n");
 
   MSG msg;
   while (GetMessageW(&msg, NULL, 0, 0) > 0) {

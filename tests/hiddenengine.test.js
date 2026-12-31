@@ -237,3 +237,31 @@ test('what the system counts for a process is read whatever its name', linux, as
   assert.equal(idle({ io: 0, cpu: 0 }, { io: 9000, cpu: 1 }, 1), false);
   assert.equal(idle({ io: 0, cpu: 0 }, { io: 0, cpu: 40 }, 1), false);
 });
+
+test('an engine that has windows (Windows): hidden before it opens, and until the game is there', linux, async () => {
+  const order = [];
+  const s = stage("process.exit(9)", 'stay()', { hideEngine: async () => 'cover', cover: async () => (order.push(`cover ${s.starts().length}`), () => order.push('uncover')) });
+  const r = await s.l.launch('a');
+  assert.equal(r.hidden, true);
+  assert.ok(await until(() => s.starts().length === 1));
+  assert.doesNotMatch(s.starts()[0], /offscreen/);
+  assert.deepEqual(order, ['cover 0']);
+  s.l.heard('a');
+  assert.ok(await until(() => order.length === 2));
+  s.l.stop('a');
+  assert.ok(await ended(s, 'a'));
+  assert.deepEqual(order, ['cover 0', 'uncover']);
+});
+
+test('…its question is seen when Havi Hub has no answer for it; and with no way to hide it, it opens as before', linux, async () => {
+  const order = [];
+  const s = stage('process.exit(9)', "stay()", { hideEngine: async () => 'cover', cover: async () => () => order.push('uncover') });
+  await s.l.launch('a');
+  assert.ok(await until(() => s.starts().length === 2));
+  assert.deepEqual(order, ['uncover']);
+  s.l.stop('a');
+  assert.ok(await ended(s, 'a'));
+  const plain = stage('process.exit(9)', 'setTimeout(() => process.exit(0), 200)', { hideEngine: async () => 'cover', cover: async () => null });
+  assert.equal((await plain.l.launch('a')).hidden, false);
+  assert.ok(await ended(plain, 'a'));
+});
