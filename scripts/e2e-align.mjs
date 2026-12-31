@@ -18,6 +18,7 @@ const out = process.argv[3] || '';
 if (out) fs.mkdirSync(out, { recursive: true });
 const WIDTHS = [1440, 1200, 1050, 950, 820];
 let failed = 0;
+const wrong = [];
 
 // In the page: its room (without its padding), the blocks and lines that don't
 // end where it does, and the lines with something on them
@@ -68,7 +69,7 @@ for (const layout of LAYOUTS) {
   });
   const page = await app.firstWindow();
   page.setDefaultTimeout(8000);
-  await page.waitForSelector('.mr-main, .game-page', { timeout: 20000 }).catch(() => {});
+  await page.waitForSelector('.page, .mr-page', { timeout: 30000 });
   await page.getByRole('button', { name: 'Entendido' }).click({ timeout: 2000 }).catch(() => {});
   const go = (n) => page.locator(layout === 'curseforge' ? '.top-tabs' : 'body').getByRole(layout === 'curseforge' ? 'tab' : 'button', { name: n, exact: true }).first().click().catch(() => page.getByText(n, { exact: true }).first().click());
   const PAGES = [
@@ -79,15 +80,16 @@ for (const layout of LAYOUTS) {
     ['servers', () => go('Servidores')],
     ['screenshots', () => go('Capturas')],
     ['skins', () => go('Skins')],
-    ['help', () => page.getByRole('button', { name: 'Ayuda', exact: true }).first().click()],
     ['instance', async () => { await go(layout === 'curseforge' ? 'Mis perfiles' : 'Inicio'); await page.evaluate(() => (document.querySelector('.inst-card, .mr-inst-card, .mr-inst') || document.body).click()); await page.waitForTimeout(500); }],
+    // (the last: in one of the layouts it has no tabs to leave by)
+    ['help', () => page.getByRole('button', { name: 'Ayuda', exact: true }).first().click()],
   ];
   for (const [id, open] of PAGES) {
     if (process.env.ALIGN_PAGES && !process.env.ALIGN_PAGES.split(',').includes(id)) continue;
     try {
       await open();
     } catch (e) {
-      console.log(`could not open ${layout} ${id}: ${e.message.split('\n')[0]}`);
+      wrong.push(`FAIL ${layout}, ${id}: not opened: ${e.message.split('\n').slice(0, 4).join(' ')}`);
       failed++;
       continue;
     }
@@ -100,10 +102,15 @@ for (const layout of LAYOUTS) {
       if (out) await page.screenshot({ path: path.join(out, `${layout}-${id}-${w}.png`) });
       const good = !r.error && !r.wrong.length;
       console.log(`${good ? 'ok  ' : 'FAIL'} ${layout}, ${id}, ${w}: ${r.error || `${r.l}–${r.r}`}${good ? '' : `  ${(r.wrong || []).join(' ¦ ')}`}`);
-      if (!good) failed++;
+      if (!good) {
+        failed++;
+        wrong.push(`FAIL ${layout}, ${id}, ${w}: ${r.error || r.wrong.join(' ¦ ')}`);
+      }
     }
   }
   await app.close();
   fs.rmSync(work, { recursive: true, force: true });
 }
+// (said again at the end, where a long list is not cut)
+for (const w of wrong) console.log(w);
 process.exit(failed ? 1 : 0);
