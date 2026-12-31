@@ -99,6 +99,12 @@ static const IID HH_IID_IPropertyStore = {0x886d8eeb, 0x8cf2, 0x4446, {0x8d, 0x0
 static void normalizePath(wchar_t *s) {
   for (wchar_t *p = s; *p; p++)
     if (*p == L'/') *p = L'\\';
+  // (a folder can be told by its short name, C:\\Users\\RUNNER~1: the same one)
+  static wchar_t whole[PATHCAP];
+  if (wcschr(s, L'~')) {
+    DWORD n = GetLongPathNameW(s, whole, PATHCAP);
+    if (n && n < PATHCAP - 2) wcscpy(s, whole);
+  }
   CharLowerBuffW(s, (DWORD)wcslen(s));
 }
 

@@ -5,6 +5,7 @@
 // there a window of it on the screen. Run by scripts/sandbox-game-test.mjs.
 //   node scripts/engine-hidden-test.mjs     (Linux: with a display, not as root)
 // The engine reaches nobody: its settings name a proxy that isn't there.
+import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -36,6 +37,8 @@ const data = path.join(work, 'data');
 const engine = new EngineManager({ dir: engineDir });
 const st = process.env.HH_ENGINE ? null : await engine.check({ force: true, asked: true });
 const exe = process.env.HH_ENGINE || engine.exeFor(st.version);
+const versions = process.env.HH_ENGINE ? path.dirname(path.dirname(exe)) : path.join(engineDir, 'versions');
+const coverLog = path.join(work, 'cover.log'); // what hides the windows says what it does
 check('the engine is downloaded', fs.existsSync(exe), st ? `${st.version} ${st.error}` : exe);
 
 await prepareData(data, { language: 'es', msaClientId: HAVIHUB_MSA_CLIENT_ID });
@@ -72,6 +75,42 @@ if (win && st) {
   fs.rmSync(path.join(dir, 'libc++.dll'), { force: true });
 }
 
+// Windows: the visible windows of a program, one on each line
+function windowsOf(pid) {
+  const code = `
+Add-Type -TypeDefinition @'
+using System; using System.Text; using System.Runtime.InteropServices;
+public class W {
+  public delegate bool F(IntPtr h, IntPtr l);
+  [StructLayout(LayoutKind.Sequential)] public struct R { public int l, t, r, b; }
+  [DllImport("user32")] static extern bool EnumWindows(F f, IntPtr l);
+  [DllImport("user32")] static extern bool IsWindowVisible(IntPtr h);
+  [DllImport("user32")] static extern bool GetWindowRect(IntPtr h, out R r);
+  [DllImport("user32")] static extern int GetWindowLong(IntPtr h, int i);
+  [DllImport("user32")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint p);
+  [DllImport("user32")] static extern bool GetLayeredWindowAttributes(IntPtr h, out uint k, out byte a, out uint f);
+  [DllImport("user32", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr h, StringBuilder s, int n);
+  [DllImport("user32", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
+  public static void List(uint pid) {
+    EnumWindows((h, l) => {
+      uint p, k, f; byte a; R r;
+      GetWindowThreadProcessId(h, out p);
+      if (p != pid || !IsWindowVisible(h)) return true;
+      var c = new StringBuilder(200); var t = new StringBuilder(200);
+      GetClassName(h, c, 200); GetWindowText(h, t, 200); GetWindowRect(h, out r);
+      bool ok = GetLayeredWindowAttributes(h, out k, out a, out f);
+      Console.WriteLine(h.ToString("X") + " " + c + " '" + t + "' style " + GetWindowLong(h, -16).ToString("x") + " ex " + GetWindowLong(h, -20).ToString("x") + " " + r.l + "," + r.t + " " + (r.r - r.l) + "x" + (r.b - r.t) + (ok ? " alpha " + a + " flags " + f : " no alpha"));
+      return true;
+    }, IntPtr.Zero);
+  }
+}
+'@
+[W]::List(${Number(pid)})`;
+  return new Promise((resolve) => {
+    execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(code, 'utf16le').toString('base64')], { timeout: 30000 }, (e, out, err) => resolve(out || String(err || e || 'none by then')));
+  });
+}
+
 // how: true (no windows) or 'cover' (it has them, and they are hidden: Windows)
 async function opens(how) {
   const events = [];
@@ -80,8 +119,8 @@ async function opens(how) {
   const l = new Launcher(() => ({ dataDir: data }), (_c, p) => events.push(p), {
     engine: { ensure: async () => exe },
     hideEngine: async (e) => (how === 'cover' ? how : win ? offscreen.ready(e, helper(offscreen.PLUGIN)) : enginewatch.supported()),
-    cover: () => coverWindows({ engineDir: path.join(engineDir, 'versions'), helper: helper('havihub-windows.exe') }),
-    engineDir: () => path.join(engineDir, 'versions'),
+    cover: () => coverWindows({ engineDir: versions, helper: helper('havihub-windows.exe'), log: coverLog }),
+    engineDir: () => versions,
     whyWaits: async () => (asked++, { offline: 'Tester' }),
   });
   const t0 = Date.now();
@@ -89,6 +128,7 @@ async function opens(how) {
   check(`${how}: it opens without windows`, r.hidden === true);
   let seen = 0;
   let looks = 0;
+  let which = null;
   let children = [];
   while (Date.now() - t0 < 60000 && l.isRunning('Uno') && !(fs.existsSync(mark) && children.length)) {
     const pid = l.running.get('Uno')?.child.pid;
@@ -96,7 +136,7 @@ async function opens(how) {
     if (s) children = s.children;
     if (win && s) {
       looks++;
-      if (!(await winProcs.hiddenEngines(path.join(engineDir, 'versions'))).includes(pid) && l.running.get('Uno')?.child.pid === pid && (await enginewatch.sample(pid))) seen++;
+      if (!(await winProcs.hiddenEngines(versions)).includes(pid) && l.running.get('Uno')?.child.pid === pid && (await enginewatch.sample(pid)) && !seen++) which = windowsOf(pid);
     }
     await wait(150);
   }
@@ -107,6 +147,11 @@ async function opens(how) {
   if (failed) {
     const log = path.join(data, 'logs', 'PrismLauncher-0.log');
     console.log(JSON.stringify(events), fs.existsSync(log) ? fs.readFileSync(log, 'utf8').slice(-3000) : 'no log');
+  }
+  if (which) console.log(`the first time one was seen:\n${await which}`);
+  if (failed && fs.existsSync(coverLog)) {
+    const lines = fs.readFileSync(coverLog, 'utf8').split('\n');
+    console.log([...new Set(lines)].slice(0, 80).join('\n'));
   }
   l.stop('Uno');
   for (let i = 0; i < 60 && l.isRunning('Uno'); i++) await wait(200);
