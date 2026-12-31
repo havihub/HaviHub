@@ -60,7 +60,8 @@ async function launchInstance(id, opts = {}, { extraEnv } = {}) {
   }
   // an account signed in with another Microsoft app: the engine would refuse
   // it with its own window, so Havi Hub asks for the sign-in first
-  if (using && using.needsLogin) {
+  // (or one Microsoft refused to renew: the engine would stop to ask the same)
+  if (using && (using.needsLogin || using.renewRefused)) {
     const e = new UserError('{name} tiene que iniciar sesión de nuevo.', { name: using.name });
     e.code = 'NEEDS_LOGIN';
     e.data = { account: using.name };

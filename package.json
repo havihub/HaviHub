@@ -80,6 +80,10 @@
           "to": "havihub-sandbox.exe"
         },
         {
+          "from": "build/helper/qoffscreen.dll",
+          "to": "qoffscreen.dll"
+        },
+        {
           "from": "build/icon.ico",
           "to": "icon.ico"
         }

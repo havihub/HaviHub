@@ -1,8 +1,10 @@
 // Starting games through Havi Hub's private engine (an official Prism
 // Launcher build, see engine.js):
 //   engine --dir <data> --launch <id> [--server addr | --world folder] [--profile name] [--offline name]
-// The engine shows no window of its own except a short progress dialog while
-// it prepares the game files (styled with Havi Hub's colors).
+// The engine is opened without a screen (enginewatch.js, offscreen.js): it shows
+// no window at all. When it stops to ask something, Havi Hub finds out what
+// (whyWaits) and answers or says it itself; only what it can't tell is shown in
+// the engine's own window.
 const { spawn } = require('node:child_process');
 const { EventEmitter } = require('node:events');
 const path = require('node:path');
@@ -13,8 +15,12 @@ const enginewatch = require('./enginewatch');
 const { UserError, textOf } = require('../../shared/usertext');
 
 class Launcher {
-  constructor(ctxProvider, emit, { engine, prepare, gameDir, onEngineStart, ensureJava, beforeStart, lastCheck, whyFailed, closeHung, beforeEngine, engineIdle, gamePid, restoring, hideEngine, onDownload, watching, onTimes, console: gameConsole } = {}) {
+  constructor(ctxProvider, emit, { engine, prepare, gameDir, onEngineStart, ensureJava, beforeStart, lastCheck, whyFailed, closeHung, beforeEngine, engineIdle, gamePid, restoring, hideEngine, onDownload, watching, onTimes, whyWaits, engineDir, console: gameConsole } = {}) {
     this.onTimes = onTimes || (() => {});
+    // why a hidden engine waits for an answer (services.js): { offline: name } to
+    // open the game without internet, { error, signIn } to say it, or null
+    this.whyWaits = whyWaits || (async () => null);
+    this.engineDir = engineDir || (() => '');
     // whether the engine opens this profile without showing its own windows
     // (services.js), and what is told of the files it downloads meanwhile
     this.hideEngine = hideEngine || (async () => false);
@@ -175,7 +181,7 @@ class Launcher {
       throw e;
     }
     const hidden = await Promise.resolve().then(() => this.hideEngine(exe, id)).catch(() => false);
-    if (hidden && !this.engineOpen()) for (const pid of await enginewatch.leftWaiting(ctx.dataDir).catch(() => [])) killTree(pid);
+    if (hidden && !this.engineOpen()) for (const pid of await enginewatch.leftWaiting(ctx.dataDir, { engineDir: this.engineDir() }).catch(() => [])) killTree(pid);
     // the engine that would take this start, if one is open (follow)
     const host = [...this.running.values()].find((o) => o.hidden && o.child.exitCode === null);
     const hostBefore = host ? await this.watching.sample(host.child.pid).catch(() => null) : null;
@@ -191,11 +197,11 @@ class Launcher {
     if (offline) args.push('--offline', offlineName || 'Player');
     else if (profile) args.push('--profile', profile);
     const startedAt = Date.now();
-    const entry = { child: null, startedAt, stopped: false, preparing: true, adopted: false, hidden, hostBefore };
+    const entry = { child: null, startedAt, stopped: false, preparing: true, adopted: false, hidden, hostBefore, offline: Boolean(offline), profile: profile || '' };
     // detached: the game keeps running if Havi Hub is closed (on Windows a
     // non-detached child is killed together with its parent)
     entry.open = () => {
-      const child = spawn(exe, entry.hidden ? [...args, ...enginewatch.HIDDEN_ARGS] : args, {
+      const child = spawn(exe, [...args, ...(entry.more || []), ...(entry.hidden ? enginewatch.HIDDEN_ARGS : [])], {
         cwd: ctx.dataDir,
         ...(extraEnv ? { env: { ...process.env, ...extraEnv } } : {}),
         detached: true,
@@ -203,6 +209,7 @@ class Launcher {
         windowsHide: false,
       });
       entry.child = child;
+      if (entry.hidden) return; // (no windows to look after)
       try {
         this.onEngineStart(exe);
       } catch {
@@ -258,7 +265,7 @@ class Launcher {
           // (a very old Minecraft writes no log to tell by)
           if (java && at - java > 20000) this.heard(id);
           if (at - since >= w.waiting) {
-            await this.showEngine(id, entry);
+            await this.answer(id, entry);
             return;
           }
         } else if (at - since >= w.over) killTree(child.pid); // the game ended, and the engine has something to say about it
@@ -269,8 +276,35 @@ class Launcher {
     setTimeout(look, w.every).unref();
   }
 
-  // Closes the hidden engine and opens it again for the same game, seen
-  async showEngine(id, entry) {
+  // The hidden engine waits for an answer: Havi Hub's, when it knows what is
+  // asked. (Once for each start: the second time its window says it.)
+  async answer(id, entry) {
+    const { child } = entry;
+    if (entry.answered || this.shared(entry)) return this.showEngine(id, entry);
+    entry.answered = true;
+    const why = await Promise.resolve()
+      .then(() => this.whyWaits(id, { offline: entry.offline, profile: entry.profile }))
+      .catch(() => null);
+    if (this.running.get(id) !== entry || entry.child !== child || child.exitCode !== null) return undefined;
+    if (why && why.error) {
+      this.running.delete(id);
+      killTree(child.pid);
+      this.idle();
+      this.emit('instance:running', { id, running: false, error: why.signIn ? undefined : textOf(why.error), signIn: why.signIn });
+      this.closeConsole(id, { kind: 'failed', error: why.error.message });
+      return undefined;
+    }
+    if (why && why.offline) {
+      entry.offline = true;
+      entry.more = ['--offline', why.offline];
+      return this.showEngine(id, entry, { hidden: true });
+    }
+    return this.showEngine(id, entry);
+  }
+
+  // Closes the hidden engine and opens it again for the same game: seen, or
+  // hidden again (with other arguments, answer)
+  async showEngine(id, entry, { hidden = false } = {}) {
     const old = entry.child;
     // (other games in it would end with it: theirs goes on, and this one is over)
     if (this.shared(entry)) return this.giveUp(id, entry);
@@ -287,7 +321,7 @@ class Launcher {
       this.closeConsole(id, { kind: 'stopped' });
       return undefined;
     }
-    entry.hidden = false;
+    entry.hidden = hidden;
     entry.inHidden = false;
     entry.startedAt = Date.now();
     try {
@@ -301,6 +335,7 @@ class Launcher {
       return undefined;
     }
     this.follow(id, entry);
+    if (hidden) this.watchHidden(id, entry);
     entry.child.unref();
     return undefined;
   }
@@ -442,7 +477,7 @@ class Launcher {
       // (stopped by itself before its engine ended, stopOnly)
       if (this.running.get(id) !== entry) return idle();
       // (an engine that can't work without a screen says so by falling over)
-      if (entry.hidden && entry.preparing && !entry.stopped && (signal === 'SIGABRT' || code === 134)) {
+      if (entry.hidden && entry.preparing && !entry.stopped && (signal === 'SIGABRT' || NO_SCREEN.has(code))) {
         this.showEngine(id, entry).catch((e) => console.error('engine', e.message));
         return;
       }
@@ -592,6 +627,9 @@ class Launcher {
     return true;
   }
 }
+
+// how an engine that can't work without a screen ends: abort(), here and on Windows
+const NO_SCREEN = new Set([134, ...(process.platform === 'win32' ? [3, 0xc0000409] : [])]);
 
 // The engine's program didn't open: gone, damaged, or blocked by the system
 function notOpened(e) {

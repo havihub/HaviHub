@@ -3400,5 +3400,6 @@ export default {
  "Enviando a 1 equipo": "Sending to 1 computer",
  "Enviando a {n} equipos": "Sending to {n} computers",
  "Lista actualizada": "List updated",
- "Otros lo están recibiendo. Empieza solo en cuanto haya lugar.": "Others are receiving it. It starts by itself as soon as there is room."
+ "Otros lo están recibiendo. Empieza solo en cuanto haya lugar.": "Others are receiving it. It starts by itself as soon as there is room.",
+ "Sin conexión con los servidores de Minecraft: el juego se abre sin conexión.": "No connection to Minecraft's servers: the game opens offline."
 };

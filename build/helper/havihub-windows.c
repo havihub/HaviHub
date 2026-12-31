@@ -19,6 +19,16 @@
 // puts the new file in its place in one step, and opens it. If it can't, the
 // one there was opens again.
 //
+//   havihub-windows.exe --procs
+//
+// Answers about processes, one line for each line it is asked on its standard
+// input, until that is closed (src/main/prism/winprocs.js): PowerShell takes
+// seconds to say the same.
+//   s <pid>   ->  s <pid> <bytes written> <bytes in all> <processor, 10 ms> <pid>:<name>,...
+//                 (what it has done, and every process under it), or: s <pid> gone
+//   j         ->  j <how many java.exe and javaw.exe are open>
+//   e <dir>   ->  e <pid>,...   the engines of that folder with no window on the screen
+//
 // Build (from Linux or Windows): python -m ziglang cc -target x86_64-windows-gnu -Os -s
 //   havihub-windows.c havihub-windows.rc -o havihub-windows.exe -luser32 -lshell32 -lole32
 //   -Wl,--subsystem,windows        (see scripts/build-helper.mjs)
@@ -353,6 +363,181 @@ static int hh_replaceAndOpen(const wchar_t *from, const wchar_t *to) {
   return ok ? 0 : 2;
 }
 
+// ------------------------------------------------------------ --procs
+#define MAX_PROCS 4096
+typedef struct {
+  DWORD pid;
+  DWORD parent;
+  ULONGLONG born;
+  wchar_t name[64];
+} Proc;
+static Proc g_procs[MAX_PROCS];
+
+static ULONGLONG bornAt(DWORD pid) {
+  HANDLE h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
+  if (!h) return 0;
+  FILETIME c, e, k, u;
+  ULONGLONG t = 0;
+  if (GetProcessTimes(h, &c, &e, &k, &u)) t = ((ULONGLONG)c.dwHighDateTime << 32) | c.dwLowDateTime;
+  CloseHandle(h);
+  return t;
+}
+
+static int listProcs(void) {
+  HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+  if (snap == INVALID_HANDLE_VALUE) return -1;
+  PROCESSENTRY32W pe;
+  pe.dwSize = sizeof(pe);
+  int n = 0;
+  if (Process32FirstW(snap, &pe)) {
+    do {
+      if (n >= MAX_PROCS) break;
+      g_procs[n].pid = pe.th32ProcessID;
+      g_procs[n].parent = pe.th32ParentProcessID;
+      g_procs[n].born = 0;
+      wcsncpy(g_procs[n].name, pe.szExeFile, 63);
+      g_procs[n].name[63] = 0;
+      n++;
+    } while (Process32NextW(snap, &pe));
+  }
+  CloseHandle(snap);
+  return n;
+}
+
+static void say(const char *text) {
+  DWORD wrote;
+  WriteFile(GetStdHandle(STD_OUTPUT_HANDLE), text, (DWORD)strlen(text), &wrote, NULL);
+}
+
+static void saySample(DWORD pid) {
+  static char out[32768];
+  HANDLE h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
+  FILETIME c, e, k, u;
+  IO_COUNTERS io;
+  DWORD code = 0;
+  if (!h || !GetExitCodeProcess(h, &code) || code != STILL_ACTIVE || !GetProcessTimes(h, &c, &e, &k, &u) || !GetProcessIoCounters(h, &io)) {
+    if (h) CloseHandle(h);
+    _snprintf(out, sizeof(out) - 1, "s %lu gone\n", pid);
+    say(out);
+    return;
+  }
+  CloseHandle(h);
+  ULONGLONG cpu = (((ULONGLONG)k.dwHighDateTime << 32) | k.dwLowDateTime) + (((ULONGLONG)u.dwHighDateTime << 32) | u.dwLowDateTime);
+  int at = _snprintf(out, sizeof(out) - 1, "s %lu %llu %llu %llu ", pid, io.WriteTransferCount, io.ReadTransferCount + io.WriteTransferCount + io.OtherTransferCount, cpu / 100000);
+  // every process under it. (A number is used again: one born before its
+  // "parent" isn't its child)
+  static BOOL under[MAX_PROCS];
+  int n = listProcs();
+  ZeroMemory(under, sizeof(under));
+  for (int i = 0; i < n; i++)
+    if (g_procs[i].pid == pid) {
+      under[i] = TRUE;
+      g_procs[i].born = bornAt(pid);
+    }
+  BOOL more = n > 0;
+  BOOL first = TRUE;
+  while (more) {
+    more = FALSE;
+    for (int i = 0; i < n; i++) {
+      if (under[i]) continue;
+      for (int j = 0; j < n; j++) {
+        if (!under[j] || g_procs[i].parent != g_procs[j].pid) continue;
+        if (!g_procs[i].born) g_procs[i].born = bornAt(g_procs[i].pid);
+        if (g_procs[i].born && g_procs[j].born && g_procs[i].born < g_procs[j].born) continue;
+        under[i] = TRUE;
+        more = TRUE;
+        char name[200];
+        int len = WideCharToMultiByte(CP_UTF8, 0, g_procs[i].name, -1, name, sizeof(name), NULL, NULL);
+        if (len <= 0) name[0] = 0;
+        for (char *p = name; *p; p++)
+          if (*p == ',' || *p == ':' || *p == ' ' || *p == '\n') *p = '_';
+        if (at < (int)sizeof(out) - 300) at += _snprintf(out + at, sizeof(out) - 1 - at, "%s%lu:%s", first ? "" : ",", g_procs[i].pid, name);
+        first = FALSE;
+        break;
+      }
+    }
+  }
+  out[at] = '\n';
+  out[at + 1] = 0;
+  say(out);
+}
+
+typedef struct {
+  DWORD pid;
+  BOOL seen;
+} SeenWindow;
+static BOOL CALLBACK seenProc(HWND hwnd, LPARAM lp) {
+  SeenWindow *s = (SeenWindow *)lp;
+  DWORD pid = 0;
+  GetWindowThreadProcessId(hwnd, &pid);
+  if (pid != s->pid || !IsWindowVisible(hwnd)) return TRUE;
+  s->seen = TRUE;
+  return FALSE;
+}
+
+static void sayEngines(const char *dir) {
+  char out[2048];
+  int at = _snprintf(out, sizeof(out) - 1, "e ");
+  g_exeCount = 0;
+  g_dir[0] = 0;
+  if (MultiByteToWideChar(CP_UTF8, 0, dir, -1, g_dir, PATHCAP - 2) > 0 && g_dir[0]) {
+    normalizePath(g_dir);
+    size_t len = wcslen(g_dir);
+    if (g_dir[len - 1] != L'\\') wcscat(g_dir, L"\\");
+    BOOL first = TRUE;
+    int n = listProcs();
+    for (int i = 0; i < n && at < (int)sizeof(out) - 32; i++) {
+      wchar_t img[PATHCAP];
+      if (_wcsicmp(g_procs[i].name, L"prismlauncher.exe") != 0 || !processImage(g_procs[i].pid, img, PATHCAP) || !isEngineImage(img)) continue;
+      SeenWindow s = {g_procs[i].pid, FALSE};
+      EnumWindows(seenProc, (LPARAM)&s);
+      if (s.seen) continue;
+      at += _snprintf(out + at, sizeof(out) - 1 - at, "%s%lu", first ? "" : ",", g_procs[i].pid);
+      first = FALSE;
+    }
+  }
+  out[at] = '\n';
+  out[at + 1] = 0;
+  say(out);
+}
+
+static void ask(char *line) {
+  size_t n = strlen(line);
+  while (n && (line[n - 1] == '\r' || line[n - 1] == ' ')) line[--n] = 0;
+  if (line[0] == 's' && line[1] == ' ') saySample((DWORD)strtoul(line + 2, NULL, 10));
+  else if (line[0] == 'e' && line[1] == ' ') sayEngines(line + 2);
+  else if (line[0] == 'j') {
+    int java = 0;
+    int all = listProcs();
+    for (int i = 0; i < all; i++)
+      if (_wcsicmp(g_procs[i].name, L"java.exe") == 0 || _wcsicmp(g_procs[i].name, L"javaw.exe") == 0) java++;
+    char out[32];
+    _snprintf(out, sizeof(out) - 1, "j %d\n", all < 0 ? -1 : java);
+    out[sizeof(out) - 1] = 0;
+    say(out);
+  } else say("?\n");
+}
+
+static int answerProcs(void) {
+  static char line[PATHCAP * 4];
+  size_t n = 0;
+  HANDLE in = GetStdHandle(STD_INPUT_HANDLE);
+  for (;;) {
+    char buf[512];
+    DWORD got = 0;
+    if (!ReadFile(in, buf, sizeof(buf), &got, NULL) || !got) return 0;
+    for (DWORD i = 0; i < got; i++) {
+      if (buf[i] != '\n') {
+        if (n < sizeof(line) - 1) line[n++] = buf[i];
+        continue;
+      }
+      line[n] = 0;
+      n = 0;
+      ask(line);
+    }
+  }
+}
+
 int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show) {
   (void)inst;
   (void)prev;
@@ -362,6 +547,7 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show) {
   LPWSTR *argv = CommandLineToArgvW(GetCommandLineW(), &argc);
   if (!argv) return 1;
   if (argc == 4 && wcscmp(argv[1], L"--replace") == 0) return hh_replaceAndOpen(argv[2], argv[3]);
+  if (argc == 2 && wcscmp(argv[1], L"--procs") == 0) return answerProcs();
   wchar_t icon[PATHCAP] = L"";
   DWORD parent = 0;
   for (int i = 1; i + 1 < argc; i += 2) {
