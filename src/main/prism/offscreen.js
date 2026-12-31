@@ -5,7 +5,7 @@
 // engine can be opened with "-platform offscreen", as on Linux. An engine with
 // another Qt (a version the person chose, or the MinGW build, for computers
 // without Microsoft's runtime: engine.js buildsFor) has its windows, and they
-// are hidden from the moment they exist (winhelper.js coverWindows).
+// are hidden as soon as they appear, in some milliseconds (winhelper.js coverWindows).
 const path = require('node:path');
 const fsp = require('node:fs/promises');
 

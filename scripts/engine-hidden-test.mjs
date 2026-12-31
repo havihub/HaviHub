@@ -127,6 +127,8 @@ async function opens(how) {
   const r = await l.launch('Uno', { profile: 'Tester' });
   check(`${how}: it opens without windows`, r.hidden === true);
   let seen = 0;
+  let inRow = 0;
+  let longest = 0; // looks in a row with a window there
   let looks = 0;
   let which = null;
   let children = [];
@@ -136,14 +138,19 @@ async function opens(how) {
     if (s) children = s.children;
     if (win && s) {
       looks++;
-      if (!(await winProcs.hiddenEngines(versions)).includes(pid) && l.running.get('Uno')?.child.pid === pid && (await enginewatch.sample(pid)) && !seen++) which = windowsOf(pid);
+      const there = !(await winProcs.hiddenEngines(versions)).includes(pid) && l.running.get('Uno')?.child.pid === pid && Boolean(await enginewatch.sample(pid));
+      if (there && !seen++) which = windowsOf(pid);
+      inRow = there ? inRow + 1 : 0;
+      longest = Math.max(longest, inRow);
     }
     await wait(150);
   }
   check(`${how}: it stopped to ask, and Havi Hub answered once`, asked === 1, `${asked}`);
   check(`${how}: the start went on to the game`, fs.existsSync(mark), `${Date.now() - t0} ms`);
   check(`${how}: what runs under the engine is known`, children.length > 0, JSON.stringify(children));
-  if (win) check(`${how}: at no time was there a window of it`, seen === 0 && looks > 5, `${seen} of ${looks} looks`);
+  if (win && how === true) check('true: at no time was there a window of it', seen === 0 && looks > 5, `${seen} of ${looks} looks`);
+  // (hidden from outside: Windows shows it first, for some milliseconds)
+  if (win && how === 'cover') check('cover: a window of it is gone as soon as it appears', longest <= 1 && seen <= 3 && looks > 5, `${seen} of ${looks} looks, ${longest} in a row`);
   if (failed) {
     const log = path.join(data, 'logs', 'PrismLauncher-0.log');
     console.log(JSON.stringify(events), fs.existsSync(log) ? fs.readFileSync(log, 'utf8').slice(-3000) : 'no log');

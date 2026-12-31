@@ -262,15 +262,26 @@ static BOOL fixWindow(HWND hwnd, BOOL anyState) {
   if (g_verbose) logf(L"engine window %p style %08lx ex %08lx %ls \"%ls\"", (void *)hwnd, (unsigned long)style, (unsigned long)exstyle, IsWindowVisible(hwnd) ? L"visible" : L"hidden", n > 0 ? text : L"");
   if (!g_hide && !(style & WS_CAPTION) && !(exstyle & WS_EX_APPWINDOW)) return TRUE;
   if (g_hide || (n > 0 && isProgressTitle(text))) {
+    BOOL seen = IsWindowVisible(hwnd);
+    // (the engine keeps windows for itself too, that are never shown)
+    wchar_t kind[128] = L"";
+    GetClassNameW(hwnd, kind, 128);
+    BOOL real = wcsstr(kind, L"QWindow") != NULL;
+    if (!seen && !real) return TRUE;
+    // Asked, not waited for: whoever made some of those windows never answers,
+    // and this program would stay there with the next ones on the screen
+    if (seen) {
+      ShowWindowAsync(hwnd, SW_HIDE);
+      logf(L"window %p \"%ls\" hidden", (void *)hwnd, text);
+    }
     // fully transparent and off the taskbar from the moment it exists (no
-    // flash when it is shown), then hidden
-    if (!(exstyle & WS_EX_LAYERED) || !(exstyle & WS_EX_TOOLWINDOW)) {
+    // flash when it is shown). This does wait: the real ones are all of the
+    // same thread, which shows no other until it answers; of any other window,
+    // only who does answer
+    DWORD_PTR r;
+    if ((!(exstyle & WS_EX_LAYERED) || !(exstyle & WS_EX_TOOLWINDOW)) && (real || SendMessageTimeoutW(hwnd, WM_NULL, 0, 0, SMTO_ABORTIFHUNG, 200, &r))) {
       SetWindowLongW(hwnd, GWL_EXSTYLE, (exstyle | WS_EX_LAYERED | WS_EX_TOOLWINDOW) & ~WS_EX_APPWINDOW);
       SetLayeredWindowAttributes(hwnd, 0, 0, LWA_ALPHA);
-    }
-    if (IsWindowVisible(hwnd)) {
-      ShowWindow(hwnd, SW_HIDE);
-      logf(L"window %p \"%ls\" hidden", (void *)hwnd, text);
     }
     return TRUE;
   }
