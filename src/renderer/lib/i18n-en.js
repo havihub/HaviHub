@@ -3437,5 +3437,6 @@ export default {
  "{mod} es para otro cargador": "{mod} is for another loader",
  "Es para {other} y este perfil no lo usa. Busca su versión para el tuyo.": "It is for {other} and this profile doesn't use it. Look for its version for yours.",
  "El archivo de {mod} está incompleto": "The file of {mod} is incomplete",
- "Le falta parte de su propio código. Vuelve a instalarlo.": "Part of its own code is missing. Install it again."
+ "Le falta parte de su propio código. Vuelve a instalarlo.": "Part of its own code is missing. Install it again.",
+ "El sistema no dejó cerrar el juego. Ciérralo desde el administrador de tareas.": "The system didn't let the game be closed. Close it from the task manager."
 };

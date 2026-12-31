@@ -275,7 +275,7 @@ async function initPrism() {
           },
           // a start that ended before the game ran: why, when it can be told
           // Forge's install step outside the sandbox, when it is to be done (app/sandbox.js)
-          beforeStart: async (id) => sandbox.forgeBeforeLaunch(id, await need('instances').locate(id)),
+          beforeStart: async (id, { signal } = {}) => sandbox.forgeBeforeLaunch(id, await need('instances').locate(id), { signal }),
           lastCheck: async (id) => sandbox.checkStart(id, await need('instances').locate(id)),
           // a game left open after the player quit it would take this start (prism/hunggames.js)
           closeHung: () => closeHung(GRACE_PLAY),

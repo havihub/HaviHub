@@ -12,10 +12,11 @@ const fsp = require('node:fs/promises');
 const { killTree } = require('../engine');
 const { quitIn, outOfMemoryIn, refusedIn } = require('../gamestate');
 const enginewatch = require('./enginewatch');
-const { UserError, textOf } = require('../../shared/usertext');
+const stopgame = require('./stopgame');
+const { UserError, textOf, tr } = require('../../shared/usertext');
 
 class Launcher {
-  constructor(ctxProvider, emit, { engine, prepare, gameDir, onEngineStart, ensureJava, beforeStart, lastCheck, whyFailed, closeHung, beforeEngine, engineIdle, gamePid, restoring, hideEngine, onDownload, watching, onTimes, whyWaits, engineDir, console: gameConsole } = {}) {
+  constructor(ctxProvider, emit, { engine, prepare, gameDir, onEngineStart, ensureJava, beforeStart, lastCheck, whyFailed, closeHung, beforeEngine, engineIdle, gamePid, restoring, hideEngine, onDownload, watching, onTimes, whyWaits, engineDir, stopping, console: gameConsole } = {}) {
     this.onTimes = onTimes || (() => {});
     // why a hidden engine waits for an answer (services.js): { offline: name } to
     // open the game without internet, { error, signIn } to say it, or null
@@ -54,6 +55,7 @@ class Launcher {
     // a world of the profile is being replaced (prism/worldpoints.js)
     this.restoring = restoring || (() => false);
     this.closeHung = closeHung || (async () => []);
+    this.stopping = stopping || {}; // (stopgame.js: the times, shorter in the tests)
     this.running = new Map(); // instanceId -> { child, startedAt, stopped }
     this.starting = new Set();
     this.using = new Set(); // being started, with the engine already chosen
@@ -102,8 +104,12 @@ class Launcher {
       if (this.unwanted.has(id)) throw Object.assign(new Error('cancelled'), { code: 'CANCELLED' });
     };
     // what is only waited for (downloads, which go on for the next time) isn't, once stopped
+    const halt = new AbortController();
     const stop = new Promise((resolve, reject) => {
-      this.letGo.set(id, () => reject(Object.assign(new Error('cancelled'), { code: 'CANCELLED' })));
+      this.letGo.set(id, () => {
+        halt.abort();
+        reject(Object.assign(new Error('cancelled'), { code: 'CANCELLED' }));
+      });
     });
     stop.catch(() => {});
     const over = () => {
@@ -145,7 +151,7 @@ class Launcher {
       throw e;
     }
     // (a step that went wrong is said in the console; the game may start all the same)
-    const [forge] = await Promise.all([this.beforeStart(id).catch((e) => ({ ok: false, output: String(e.message || e) })), hung]);
+    const [forge] = await Promise.all([this.beforeStart(id, { signal: halt.signal }).catch((e) => ({ ok: false, output: String(e.message || e) })), hung]);
     mark('forge');
     // a Java the person chose that had to give way is said in the console
     await this.openConsole(id, { server, world, offline, offlineName, javaReplaced: java && java.replaced ? { ...java.replaced, now: java.major } : null, javaKept: java && java.kept ? java.kept : null, forge });
@@ -608,9 +614,22 @@ class Launcher {
     if (!r || !r.child) return false;
     // the engine is one for all the games open: ending it would end them all
     if (this.shared(r)) return this.stopOnly(id, r);
+    // (pressed again: with no more waiting)
+    if (r.stopping) r.insist = true;
+    else this.endAll(id, r).catch((e) => console.error('stop', e.message));
     r.stopped = true;
-    killTree(r.child.pid);
     return true;
+  }
+
+  // The engine, the game and all that is under them, by force if they don't
+  // end by themselves (stopgame.js). With the engine gone the game may still be there.
+  async endAll(id, entry) {
+    entry.stopping = true;
+    const { child } = entry;
+    // (what is under it, asked before it ends; the engine is told right away if that takes long)
+    const list = await Promise.race([stopgame.family(child.pid), new Promise((r) => setTimeout(() => r([]), 1500))]);
+    const gone = await stopgame.end(list, () => killTree(child.pid), { now: () => Boolean(entry.insist), ...this.stopping });
+    if (!gone) this.emit('toast', { message: tr('El sistema no dejó cerrar el juego. Ciérralo desde el administrador de tareas.').text, vars: {}, type: 'error' });
   }
 
   // One game of several in the same engine: only its own Java ends
@@ -618,8 +637,7 @@ class Launcher {
     const pid = await this.gamePid(id).catch(() => 0);
     if (!pid) throw new UserError('Hay más de un juego abierto y no pude saber cuál es este. Ciérralo desde su ventana.');
     entry.stopped = true;
-    killTree(pid);
-    for (let i = 0; i < 40 && alive(pid); i++) await new Promise((r) => setTimeout(r, 250));
+    await stopgame.end(await stopgame.family(pid), () => killTree(pid), this.stopping);
     if (alive(pid) || this.running.get(id) !== entry) return true;
     this.running.delete(id);
     this.emit('instance:running', { id, running: false, code: 0, startedAt: entry.startedAt, endedAt: Date.now() });
