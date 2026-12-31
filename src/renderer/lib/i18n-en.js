@@ -3390,5 +3390,10 @@ export default {
  "Salió la {v}, y tienes la {mine}. ¿Quieres actualizar?": "Version {v} is out, and you have {mine}. Do you want to update?",
  "Se busca al abrir Havi Hub y cada 6 horas, nunca mientras juegas. No se instala nada sin preguntarte.": "It looks when Havi Hub opens and every 6 hours, never while you play. Nothing is installed without asking you.",
  "Tu sistema te pide la contraseña para instalarla.": "Your system asks you for the password to install it.",
- "Ver las novedades": "See what's new"
+ "Ver las novedades": "See what's new",
+ "Usar mis controles": "Use my controls",
+ "Los de Ajustes → Minecraft. Las teclas de los mods no cambian.": "The ones in Settings → Minecraft. The mods' keys don't change.",
+ "Este perfil ya tiene tus controles": "This profile already has your controls",
+ "1 control cambiado. Guarda para aplicarlo.": "1 control changed. Save to apply it.",
+ "{n} controles cambiados. Guarda para aplicarlos.": "{n} controls changed. Save to apply them."
 };
