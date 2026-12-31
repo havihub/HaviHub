@@ -404,12 +404,12 @@ static int listProcs(void) {
   return n;
 }
 
-static void say(const char *text) {
+static void hh_answer(const char *text) {
   DWORD wrote;
   WriteFile(GetStdHandle(STD_OUTPUT_HANDLE), text, (DWORD)strlen(text), &wrote, NULL);
 }
 
-static void saySample(DWORD pid) {
+static void hh_sample(DWORD pid) {
   static char out[32768];
   HANDLE h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
   FILETIME c, e, k, u;
@@ -418,7 +418,7 @@ static void saySample(DWORD pid) {
   if (!h || !GetExitCodeProcess(h, &code) || code != STILL_ACTIVE || !GetProcessTimes(h, &c, &e, &k, &u) || !GetProcessIoCounters(h, &io)) {
     if (h) CloseHandle(h);
     _snprintf(out, sizeof(out) - 1, "s %lu gone\n", pid);
-    say(out);
+    hh_answer(out);
     return;
   }
   CloseHandle(h);
@@ -459,7 +459,7 @@ static void saySample(DWORD pid) {
   }
   out[at] = '\n';
   out[at + 1] = 0;
-  say(out);
+  hh_answer(out);
 }
 
 typedef struct {
@@ -475,7 +475,7 @@ static BOOL CALLBACK seenProc(HWND hwnd, LPARAM lp) {
   return FALSE;
 }
 
-static void sayEngines(const char *dir) {
+static void hh_engines(const char *dir) {
   char out[2048];
   int at = _snprintf(out, sizeof(out) - 1, "e ");
   g_exeCount = 0;
@@ -498,14 +498,14 @@ static void sayEngines(const char *dir) {
   }
   out[at] = '\n';
   out[at + 1] = 0;
-  say(out);
+  hh_answer(out);
 }
 
-static void ask(char *line) {
+static void hh_ask(char *line) {
   size_t n = strlen(line);
   while (n && (line[n - 1] == '\r' || line[n - 1] == ' ')) line[--n] = 0;
-  if (line[0] == 's' && line[1] == ' ') saySample((DWORD)strtoul(line + 2, NULL, 10));
-  else if (line[0] == 'e' && line[1] == ' ') sayEngines(line + 2);
+  if (line[0] == 's' && line[1] == ' ') hh_sample((DWORD)strtoul(line + 2, NULL, 10));
+  else if (line[0] == 'e' && line[1] == ' ') hh_engines(line + 2);
   else if (line[0] == 'j') {
     int java = 0;
     int all = listProcs();
@@ -514,8 +514,8 @@ static void ask(char *line) {
     char out[32];
     _snprintf(out, sizeof(out) - 1, "j %d\n", all < 0 ? -1 : java);
     out[sizeof(out) - 1] = 0;
-    say(out);
-  } else say("?\n");
+    hh_answer(out);
+  } else hh_answer("?\n");
 }
 
 static int answerProcs(void) {
@@ -533,7 +533,7 @@ static int answerProcs(void) {
       }
       line[n] = 0;
       n = 0;
-      ask(line);
+      hh_ask(line);
     }
   }
 }
