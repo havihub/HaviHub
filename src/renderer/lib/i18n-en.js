@@ -3583,5 +3583,11 @@ export default {
  "Es el de {mod}, y no se puede deshacer.": "It is the one about {mod}, and it can't be undone.",
  "El perfil está abierto: cierra el juego antes.": "The profile is open: close the game first.",
  "Progreso": "Progress",
- "Video de YouTube": "YouTube video"
+ "Video de YouTube": "YouTube video",
+ "Ese archivo trae demasiados mundos ({n}). Descomprímelo e importa los que quieras.": "That file has too many worlds in it ({n}). Unzip it and import the ones you want.",
+ "{host} respondió algo que no se entiende. Si tu red pide iniciar sesión en una página, hazlo; si no, prueba en unos minutos.": "{host} sent an answer that can't be read. If your network asks you to sign in on a web page, do that; if not, try again in a few minutes.",
+ "Este perfil está cambiando de versión: espera a que termine para jugar.": "This profile is changing version: wait until it's done to play.",
+ "Este perfil ya está cambiando de versión. Espera a que termine.": "This profile is already changing version. Wait until it's done.",
+ "Este perfil se está sincronizando: espera a que termine para jugar.": "This profile is being synced: wait until it's done to play.",
+ "No se pudo descargar Java {major}: Adoptium no responde. Revisa tu internet y prueba en unos minutos.": "Java {major} couldn't be downloaded: Adoptium isn't answering. Check your internet and try again in a few minutes."
 };

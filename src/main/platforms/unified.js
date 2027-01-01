@@ -17,6 +17,7 @@ const { isPlainFileName, resolveInside } = require('../util/safepath');
 const { exists, readJsonState, withFile, setAside, writeJson } = require('../util/fsx');
 const { Worlds } = require('../prism/worlds');
 const autodeps = require('../prism/deps');
+const { throwIfCancelled } = require('../util/cancel');
 
 const KIND_BY_TYPE = { mod: 'mods', resourcepack: 'resourcepacks', shader: 'shaderpacks', datapack: 'datapacks' };
 const { modLoadersFor, versionCompatible, typeAllowed, TYPE_OF_KIND } = require('../../shared/compat.js');
@@ -166,6 +167,9 @@ class Platforms {
     this.emit = emit;
     this.cfCategoryCache = new Map();
     this.updateCache = new Map();
+    this.changing = new Set(); // profiles moving to another Minecraft or loader now
+    this.coming = new Set(); // files being put in a profile now (installOne)
+    this.arrived = new Map(); // "profile|kind|world" → how many were
   }
 
   prefRank() {
@@ -497,12 +501,37 @@ class Platforms {
     return { byProject, orphans, names, byName, files, folder, indexDir };
   }
 
-  async installOne({ source, projectId, versionId, instance, kind, world, title, result, seen, task, isDep, replaceFile, forName }) {
+  async installOne(what) {
+    let over = () => {};
+    // said to the other installs of that profile: `is`, the names of the one that is coming
+    const coming = (place, is) => {
+      const me = { place, is };
+      me.over = new Promise((r) => (over = () => void (this.coming.delete(me), r())));
+      this.coming.add(me);
+      return over;
+    };
+    try {
+      await this.installNow(what, coming);
+    } finally {
+      over();
+    }
+  }
+
+  async installNow({ source, projectId, versionId, instance, kind, world, title, result, seen, task, isDep, replaceFile, forName }, coming) {
     const key = `${source}:${projectId}`;
     if (seen.has(key)) return;
     seen.add(key);
-    const idx = await this.installedIndex(instance, kind, world);
-    const existing = idx.byProject.get(key);
+    // (looked at again below if another install put something in meanwhile)
+    const place = `${instance.id}|${kind}|${world || ''}`;
+    let idx;
+    let existing;
+    let seenSoFar;
+    const look = async () => {
+      seenSoFar = this.arrived.get(place);
+      idx = await this.installedIndex(instance, kind, world);
+      existing = idx.byProject.get(key);
+    };
+    await look();
 
     let version;
     if (versionId) version = source === 'curseforge' ? await curseforge.file(projectId, versionId) : await modrinth.version(versionId);
@@ -511,12 +540,13 @@ class Platforms {
       result.failed.push({ title: title || projectId, reason: tr('No hay una versión compatible con {version}', { version: `${instance.mcVersion}${instance.loader ? ' / ' + instance.loader.name : ''}` }) });
       return;
     }
-    if (existing && existing.fileId === String(version.id) && !replaceFile) {
+    const isThere = () => Boolean(existing && existing.fileId === String(version.id) && !replaceFile);
+    const alreadyThere = async () => {
       result.skipped.push({ title: title || existing.name, reason: tr('Ya está instalado') });
       // asked for by the person: from now on theirs, not one that came with another
       if (!isDep && kind === 'mods' && idx.folder) await autodeps.forgetAuto(path.dirname(idx.folder), [key]).catch(() => {});
-      return;
-    }
+    };
+    if (isThere()) return alreadyThere();
 
     const file = version.files.find((f) => f.primary) || version.files[0];
     if (!file) {
@@ -541,14 +571,29 @@ class Platforms {
       return;
     }
 
+    // Two installs at once can bring the same mod (Fabric API, say, for two
+    // mods that need it): the second one waits, and finds it there
+    const is = [key, `file:${file.filename.toLowerCase()}`, ...projectNameKeys({ title: projTitle, slug: proj && proj.slug })];
+    const same = () => [...this.coming].find((c) => c.place === place && c.is.some((x) => is.includes(x)));
+    let waited = false;
+    for (let other = same(); other || this.arrived.get(place) !== seenSoFar; other = same()) {
+      waited = true;
+      if (other) await other.over;
+      throwIfCancelled();
+      await look();
+    }
+    if (waited && existing && isDep && !replaceFile) return;
+    if (waited && isThere()) return alreadyThere();
+    const over = coming(place, is);
+
     // the same mod already here from the other service (or a modpack), or
     // its very file: not a second copy (two copies of a mod stop the game,
     // and two metadata files for one file made it change service each time)
     if (!existing && !replaceFile) {
-      const same = projectNameKeys({ title: projTitle, slug: proj && proj.slug }).map((k) => idx.byName.get(k)).find(Boolean);
+      const twin = projectNameKeys({ title: projTitle, slug: proj && proj.slug }).map((k) => idx.byName.get(k)).find(Boolean);
       const sameFile = idx.files.has(file.filename.toLowerCase());
-      if (same || sameFile) {
-        const from = same && same.meta ? (same.meta.provider === 'curseforge' ? 'CurseForge' : same.meta.provider === 'modrinth' ? 'Modrinth' : '') : '';
+      if (twin || sameFile) {
+        const from = twin && twin.meta ? (twin.meta.provider === 'curseforge' ? 'CurseForge' : twin.meta.provider === 'modrinth' ? 'Modrinth' : '') : '';
         result.skipped.push({ title: projTitle, reason: from ? tr('Ya está instalado (desde {source})', { source: from }) : tr('Ya está instalado') });
         return;
       }
@@ -635,6 +680,8 @@ class Platforms {
       if (oldFile && !(written && sameName(written, oldFile))) await fsp.rm(oldFile, { force: true }).catch(() => {});
     };
     await this.content.withFolder(instance.id, kind, { world }, put, { make: true, makeIndex: Boolean(this.appConfig.get().writePrismMetadata) });
+    this.arrived.set(place, (this.arrived.get(place) || 0) + 1);
+    over(); // (before its own dependencies: another one may be waiting to bring this)
     result.installed.push({ title: projTitle, fileName: file.filename, version: version.versionNumber, isDep });
     // a mod that came with another is written down as such, so the profile
     // can say so and offer to remove it when nothing needs it; one the person
@@ -1089,7 +1136,17 @@ class Platforms {
   // Moves the profile (its history keeps a point first) and its mods: each
   // one to its version for the new game; the ones without one are turned off
   // (back on with a click once their version comes out).
-  async applyVersionChange(instanceId, { mcVersion, loader, loaderVersion, plan }, { setVersion, snapshot } = {}) {
+  async applyVersionChange(instanceId, target, opts) {
+    if (this.changing.has(instanceId)) throw new UserError('Este perfil ya está cambiando de versión. Espera a que termine.');
+    this.changing.add(instanceId);
+    try {
+      return await this.changeVersion(instanceId, target, opts);
+    } finally {
+      this.changing.delete(instanceId);
+    }
+  }
+
+  async changeVersion(instanceId, { mcVersion, loader, loaderVersion, plan }, { setVersion, snapshot } = {}) {
     const out = { installed: [], skipped: [], blocked: [], failed: [], disabled: [] };
     if (snapshot) await snapshot().catch(() => {});
     await setVersion({ mcVersion, loader, loaderVersion });

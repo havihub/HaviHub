@@ -298,19 +298,26 @@ async function readBody(res, { max = MAX_BODY, idle = 30000, signal, url = '' } 
 }
 const textOf = async (res, signal) => (await readBody(res, { max: 1024 * 1024, idle: 5000, signal }).catch(() => Buffer.alloc(0))).toString('utf8');
 const bodyOpts = (url, { timeout = 30000, signal } = {}, max) => ({ url, signal, max, idle: Math.min(timeout, 30000) });
-const parse = (buf) => JSON.parse(buf.toString('utf8').replace(/^\uFEFF/, ''));
+// (a hotel's sign-in page, or an answer cut short, instead of what was asked for)
+function parse(buf, url) {
+  try {
+    return JSON.parse(buf.toString('utf8').replace(/^\uFEFF/, ''));
+  } catch {
+    throw Object.assign(new UserError('{host} respondió algo que no se entiende. Si tu red pide iniciar sesión en una página, hazlo; si no, prueba en unos minutos.', { host: hostOf(url) }), { code: 'NETWORK' });
+  }
+}
 
 async function getJson(url, opts = {}) {
   const res = await request(url, opts);
   if (!res.ok) throw new HttpError(res.status, url, await textOf(res, opts.signal));
-  return parse(await readBody(res, bodyOpts(url, opts, MAX_JSON)));
+  return parse(await readBody(res, bodyOpts(url, opts, MAX_JSON)), url);
 }
 
 async function postJson(url, json, opts = {}) {
   const res = await request(url, { ...opts, method: opts.method || 'POST', json });
   if (!res.ok) throw new HttpError(res.status, url, await textOf(res, opts.signal));
   const buf = await readBody(res, bodyOpts(url, opts, MAX_JSON));
-  return buf.length ? parse(buf) : null;
+  return buf.length ? parse(buf, url) : null;
 }
 
 // max: the most bytes it may have (a picture's address can lead to anything)
@@ -568,20 +575,28 @@ async function downloadOnce(url, dest, { onProgress, hash, hashAlgo = 'sha1', he
   return { size: received };
 }
 
-// Run async jobs with a concurrency limit.
+// Run async jobs with a concurrency limit. When one fails no other begins, and
+// the error comes once those under way ended: whoever gets it takes out what
+// was made, and one still going would put its file there again.
 async function pool(items, limit, fn) {
   // 'downloads': as many as the download setting allows
   if (limit === 'downloads') limit = limits.downloads;
   const results = new Array(items.length);
   let next = 0;
+  let failed = null;
   const workers = Array.from({ length: Math.min(limit, items.length) }, async () => {
-    while (next < items.length) {
-      throwIfCancelled();
-      const i = next++;
-      results[i] = await fn(items[i], i);
+    try {
+      while (!failed && next < items.length) {
+        throwIfCancelled();
+        const i = next++;
+        results[i] = await fn(items[i], i);
+      }
+    } catch (e) {
+      failed = failed || { e };
     }
   });
   await Promise.all(workers);
+  if (failed) throw failed.e;
   return results;
 }
 

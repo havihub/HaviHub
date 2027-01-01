@@ -255,6 +255,7 @@ const handlers = {
   },
   'instances.clone': async (id, opts) => {
     const o = opts || {};
+    need('modpacks').refuseHalf(id);
     if (o.copyWorlds !== false) await refuseOpenWorlds(id);
     const newId = await need('instances').clone(id, { ...o, name: cleanText(o.name, LIMITS.instanceName), group: o.group ? groupName(o.group) : o.group });
     emit('instances:changed', {});
@@ -270,6 +271,7 @@ const handlers = {
       await need('modpacks').stopMaking(id);
       if (!(await need('instances').locate(id).catch(() => null))) return { copies: null };
     }
+    await need('tasks').stopIn(String(id));
     // a synced instance only loses its link: the shared folder stays for the others
     const root = await need('instances').locate(id);
     const name = await need('instances').get(id).then((i) => i.name, () => id);
@@ -409,6 +411,7 @@ const handlers = {
   // the mods a server of this profile needs, and why (the share dialog's "Servidor" tab)
   'instances.serverPreview': async (id) => need('serverpack').preview(id),
   'instances.export': async (id, opts = {}) => {
+    need('modpacks').refuseHalf(id);
     const inst = await need('instances').get(id);
     if (opts.format === 'server') {
       const dest = await saveDialog({

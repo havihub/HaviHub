@@ -667,6 +667,21 @@ static int readOnlyShared(const wchar_t *p, PSID sid) {
   return ok ? 2 : 0;
 }
 
+// A path as Windows takes the long ones (past 260 characters: \\?\C:\…), which
+// Java makes and mods' packs bring. Shorter ones stay as they are. Its to free.
+static wchar_t *longPath(wchar_t *p) {
+  size_t n = wcslen(p);
+  if (n < MAX_PATH - 12 || p[0] == L'\\' || p[1] != L':') return p;
+  wchar_t *l = (wchar_t *)calloc(n + 5, sizeof(wchar_t));
+  if (!l) return p;
+  wcscpy(l, L"\\\\?\\");
+  wcscpy(l + 4, p);
+  for (wchar_t *c = l; *c; c++)
+    if (*c == L'/') *c = L'\\';
+  free(p);
+  return l;
+}
+
 typedef struct {
   PSID sid;
   DWORD need;
@@ -697,9 +712,10 @@ static void sweepDir(const wchar_t *dir, Sweep *w, BOOL all, int depth) {
           memcpy(full, dir, dl * sizeof(wchar_t));
           if (dl && full[dl - 1] != L'\\') full[dl++] = L'\\';
           memcpy(full + dl, e->FileName, n * sizeof(wchar_t));
+          BOOL skipped = w->skip && !_wcsicmp(full, w->skip);
+          full = longPath(full);
           BOOL isDir = (e->FileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
           BOOL link = (e->FileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0;
-          BOOL skipped = w->skip && !_wcsicmp(full, w->skip);
           BOOL fresh = all || (ULONGLONG)e->ChangeTime.QuadPart > w->since || (ULONGLONG)e->CreationTime.QuadPart > w->since;
           if (!skipped && fresh) {
             // a file with other names (shared with other profiles): read-only
@@ -1122,7 +1138,7 @@ static DWORD WINAPI watchDialogs(LPVOID unused) {
       file = d.file;
       since = GetTickCount64();
       handed = NULL;
-      g_veiled = NULL;
+      unveil();  // (another one of the game's in its place: the first stays there to be seen)
       if (file && g_dialogs && !g_inPlaceOf) veil(file);
     }
     // (its boxes are there a moment after it: looked for again for a while)
@@ -2380,6 +2396,7 @@ typedef struct {
   HWND w;
   LONG_PTR style;
   RECT was;
+  BOOL zoomed;  // it filled the desktop
 } Covering;
 static Covering g_covering;
 static volatile LONG g_coverBusy;
@@ -2410,6 +2427,9 @@ static DWORD WINAPI coverScreen(LPVOID unused) {
     if (w) break;
     Sleep(100);
   }
+  // (minimized while it was opening: when the person goes back to it, or the
+  // place to go back to would be that of a minimized window, out of sight)
+  while (w && IsIconic(w) && !g_gameDone) Sleep(100);
   MONITORINFO m;
   RECT r;
   ZeroMemory(&m, sizeof(m));
@@ -2418,20 +2438,32 @@ static DWORD WINAPI coverScreen(LPVOID unused) {
     BOOL covers = r.left <= m.rcMonitor.left && r.top <= m.rcMonitor.top && r.right >= m.rcMonitor.right && r.bottom >= m.rcMonitor.bottom;
     Covering *c = &g_covering;
     if (c->w == w && covers) {
+      // (the screen it was in may be gone: then, in this one)
+      if (!MonitorFromRect(&c->was, MONITOR_DEFAULTTONULL)) OffsetRect(&c->was, m.rcWork.left - c->was.left, m.rcWork.top - c->was.top);
       SetWindowLongPtrW(w, GWL_STYLE, c->style);
       SetWindowPos(w, NULL, c->was.left, c->was.top, c->was.right - c->was.left, c->was.bottom - c->was.top, SWP_FRAMECHANGED | SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_ASYNCWINDOWPOS);
+      if (c->zoomed) {
+        for (int i = 0; i < 20 && !(GetWindowRect(w, &r) && EqualRect(&r, &c->was)); i++) Sleep(50);
+        ShowWindowAsync(w, SW_MAXIMIZE);
+      }
       c->w = NULL;
       say(L"Havi Hub: the game is back in its window.");
     } else {
       // (one that fills the desktop goes back to its own size first, or Windows keeps it so)
-      if (IsZoomed(w)) {
+      BOOL zoomed = IsZoomed(w);
+      if (zoomed) {
         ShowWindowAsync(w, SW_RESTORE);
         for (int i = 0; i < 20 && IsZoomed(w); i++) Sleep(50);
         GetWindowRect(w, &r);
       }
+      // (one that covered another screen, now unplugged, and was put in this one
+      // by Windows has no title bar: what it had is already known)
+      if (c->w != w || (GetWindowLongPtrW(w, GWL_STYLE) & WS_CAPTION)) {
+        c->was = r;
+        c->style = GetWindowLongPtrW(w, GWL_STYLE);
+        c->zoomed = zoomed;
+      }
       c->w = w;
-      c->was = r;
-      c->style = GetWindowLongPtrW(w, GWL_STYLE);
       SetWindowLongPtrW(w, GWL_STYLE, c->style & ~(LONG_PTR)(WS_CAPTION | WS_THICKFRAME | WS_MINIMIZEBOX | WS_MAXIMIZEBOX | WS_SYSMENU));
       SetWindowPos(w, HWND_TOP, m.rcMonitor.left, m.rcMonitor.top, m.rcMonitor.right - m.rcMonitor.left, m.rcMonitor.bottom - m.rcMonitor.top, SWP_FRAMECHANGED | SWP_NOOWNERZORDER | SWP_ASYNCWINDOWPOS);
       say(L"Havi Hub: the game covers the whole screen, without changing its mode.");
